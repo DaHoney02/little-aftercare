@@ -745,7 +745,6 @@ function App() {
             <div>
               <div className="eyebrow">PERSONAL AFTERCARE</div>
               <h1>把重要的小事，<em>放心交给我。</em></h1>
-{/*                  <p className="subtitle">购物之后的退换与保修期限，现在一目了然。</p> */}
             </div>
             <button className="primary-button" onClick={openCreate} type="button"><AppIcon name="plus" size={17} /> 新增记录</button>
           </section>

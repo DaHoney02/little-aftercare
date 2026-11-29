@@ -62,3 +62,15 @@ export function deleteProduct(productId) {
     method: 'DELETE',
   })
 }
+
+/**AI商品图片识别*/
+
+export function extractProductFromImage(file){
+   const formData = new FormData()
+
+   formData.append('file',file)
+
+   return request('/products/extract-image',{
+      method:'POST',
+      body:formData
+})

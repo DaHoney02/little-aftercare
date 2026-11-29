@@ -920,7 +920,6 @@
 
 /* ============================================================================
    全窗口形变弹层
-   —— 与任务中心同一套做法：按钮位置 → 全屏遮罩 → 卡片浮现
    ============================================================================ */
 
 .products-morph-viewport {
@@ -1185,25 +1184,6 @@ body:has(.products-morph-viewport) {
   }
 }
 
-/* ============================================================================
-   products-morph.css
-   商品档案页面 · 弹窗视口修复 + 形变出场时序移植
-
-   用法：把本文件放在 products.css 之后引入（或直接追加到文件末尾）。
-        全部为覆盖式声明，不需要删除原文件中的任何规则。
-
-   目录：
-   1. 参数变量
-   2. 【根因修复】解除 fixed 的包含块囚禁
-   3. 遮罩层：占满视口
-   4. 弹窗出场：容器先行，内容后现（非对称时序）
-   5. 表单 / 详情内容错峰浮现
-   6. 确认弹窗：形变核心
-   7. 背景滚动锁定
-   8. 无障碍降级
-   ============================================================================ */
-
-
 /* ============================================================
    1. 参数变量
    ============================================================ */
@@ -1229,18 +1209,6 @@ body:has(.products-morph-viewport) {
   --mx-shift-from: 10px;
 }
 
-
-/* ============================================================
-   2. 【根因修复】解除 fixed 的包含块囚禁
-
-   原规则：.products-page { animation: fade-up .3s ease both; }
-   fade-up 含 transform，加上 fill-mode: both，
-   元素上会永久保留 transform → 成为 fixed 后代的包含块，
-   弹窗的 inset: 0 因此指向 .products-page 而非视口。
-
-   改为纯 opacity 动画：视觉上仍是淡入，但不产生包含块。
-   ============================================================ */
-
 .products-page {
   animation: mx-fade-in 0.3s ease both;
 }
@@ -1249,22 +1217,6 @@ body:has(.products-morph-viewport) {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
-
-/* 若上层容器（#root、.app-shell、.main-content 等）也带有下列任一属性，
-   同样会囚禁 fixed。请逐一检查并在该层移除或改为等价的非包含块写法：
-     transform / translate / rotate / scale
-     filter / backdrop-filter
-     perspective
-     will-change: transform | filter | perspective
-     contain: paint | layout | strict | content
-     container-type: size | inline-size
-   ————————————————————————————————————————————————
-   若上层容器不可控（第三方布局壳），改用 Portal 渲染，最稳：
-     import { createPortal } from 'react-dom'
-     {modalType && createPortal(<div className="products-modal-backdrop">...</div>, document.body)}
-   仅改渲染出口，不改任何文本与逻辑。
-   ============================================================ */
-
 
 /* ============================================================
    3. 遮罩层：占满视口
@@ -1293,16 +1245,9 @@ body:has(.products-morph-viewport) {
   to   { opacity: 1; }
 }
 
-
 /* ============================================================
    4. 弹窗出场：容器先行，内容后现
-
-   对应原形变组件的时序契约：
-     · 容器形变时长最长，负责"展开"叙事
-     · 内容滞后浮现，在形变后半程"长出来"
-     · 缓动统一走 easeOutQuart，避免线性、避免 ease-in-out 的犹豫感
    ============================================================ */
-
 .products-modal {
   /* 覆盖原 modal-in（其曲线为普通 ease，缺少形变质感） */
   animation: mx-shell-in var(--mx-shell-dur) var(--mx-ease) var(--mx-shell-delay) both;
@@ -1317,11 +1262,6 @@ body:has(.products-morph-viewport) {
   overflow-x: hidden;
   overflow-y: auto;
 
-  /* 注意：这里不写 will-change。
-     transform + opacity 本身已由合成层处理，
-     常驻 will-change 反而会长期占用显存与图层。 */
-}
-
 @keyframes mx-shell-in {
   from {
     opacity: 0;
@@ -1333,11 +1273,9 @@ body:has(.products-morph-viewport) {
   }
 }
 
-/* 详情弹窗尺寸维持原设定（后定义覆盖早期的 620px） */
 .products-detail-modal {
   width: min(760px, 100%);
 }
-
 
 /* ============================================================
    5. 表单 / 详情内容错峰浮现
@@ -1350,7 +1288,6 @@ body:has(.products-morph-viewport) {
   animation: mx-content-in var(--mx-content-dur) var(--mx-ease) var(--mx-body-delay) both;
 }
 
-/* 头部先一步出现，正文随后 —— 层次差约 40ms，肉眼不易察觉但质感明显 */
 .products-modal-heading {
   animation-delay: var(--mx-head-delay);
 }
@@ -1362,11 +1299,9 @@ body:has(.products-morph-viewport) {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0)
   }
 }
-
-/* 表单项逐个错峰：8 个字段依次 28ms 递进，总跨度 224ms */
 .products-form-grid > label:nth-child(1) { --mx-d: 0ms; }
 .products-form-grid > label:nth-child(2) { --mx-d: 28ms; }
 .products-form-grid > label:nth-child(3) { --mx-d: 56ms; }
@@ -1390,12 +1325,8 @@ body:has(.products-morph-viewport) {
   animation-delay: calc(var(--mx-body-delay) + var(--mx-d, 0ms));
 }
 
-
 /* ============================================================
    6. 确认弹窗：形变核心的落点
-
-   体量最小、决策最重，出场可以更有存在感：
-   起点缩得更小、位移更多，末尾收得更紧。
    ============================================================ */
 
 .products-confirm-modal {
@@ -1438,29 +1369,16 @@ body:has(.products-morph-viewport) {
   animation: mx-content-in 0.3s var(--mx-ease) 260ms both;
 }
 
-
-/* ============================================================
-   7. 布局修正：统计卡片的空列
-
-   .products-summary 为 repeat(2, 1fr)，但 JSX 只渲染一个子元素，
-   右侧永远空一半。改为按内容自适应，单卡片时自然占满。
-   ============================================================ */
-
 .products-summary {
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
-
 /* ============================================================
    8. 背景滚动锁定 + 无障碍降级
    ============================================================ */
-
-/* 弹窗打开时锁住背景，避免滚轮带动工作区滚动 */
 body:has(.products-modal-backdrop) {
   overflow: hidden;
 }
-
-/* 尊重系统"减少动态效果"：只保留瞬时显隐，不做任何位移与缩放 */
 @media (prefers-reduced-motion: reduce) {
   .products-page,
   .products-modal-backdrop,
@@ -1476,26 +1394,16 @@ body:has(.products-modal-backdrop) {
     animation-delay: 0ms !important;
   }
 }
+.products-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 
-
-/* ============================================================
-   附：若后续需要真正的"退场"动画
-
-   当前弹窗是条件渲染，关闭即卸载，CSS 无法接管退场。
-   若要补齐"出快"的收尾（形变组件的另一半精髓），
-   可在组件内加一个 isClosing 状态延迟卸载，配合：
-
-     .products-modal-backdrop.is-closing {
-       animation: mx-backdrop-out var(--mx-out-dur) ease both;
-     }
-     .products-modal-backdrop.is-closing .products-modal {
-       animation: mx-shell-out var(--mx-out-dur) ease both;
-     }
-
-     @keyframes mx-shell-out {
-       to { opacity: 0; transform: scale(0.97) translateY(6px); }
-     }
-
-   130ms 收完，比进场快一倍以上 —— 这就是"非对称时序"的完整形态。
-   ============================================================ */
+@media (max-width: 640px) {
+  .products-heading-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+}
 

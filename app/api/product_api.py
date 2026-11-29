@@ -1,8 +1,10 @@
 from typing import Literal
 
-from fastapi import APIRouter,status,HTTPException
+from fastapi import APIRouter,status,HTTPException,UploadFile, File
+
 from fastapi.params import Depends, Query
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.dependencies import get_current_user
 from app.db.database import get_db
@@ -24,6 +26,8 @@ from app.schemas.product import (
     ProductUpdate,
     ProductDetailResponse,
 )
+from app.services.file_storage import FileStorageError, MAX_FILE_SIZE,file_storage
+from app.services.product_image_extractor import ProductImageExtractionError, ProductImageExtractor
 from app.utils.pagination import calculate_total_pages
 
 router=APIRouter(
@@ -152,6 +156,89 @@ def get_product_detail(
         "credentials": credentials,
         "tasks": tasks,
     }
+
+
+@router.post(
+    "/extract-image",
+    summary="AI 识别商品图片",
+)
+async def extract_product_image(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    上传商品照片、购物截图或小票，
+    调用视觉模型提取商品候选信息。
+
+    注意：
+    1. 必须登录才能使用。
+    2. 图片大小不能超过 10MB。
+    3. 不保存正式商品记录。
+    4. 图片不永久保存。
+    5. 返回候选信息供用户确认。
+    """
+
+    try:
+        # 1. 最多读取 10MB + 1 字节，识别超限文件。
+        image_bytes = await file.read(MAX_FILE_SIZE + 1)
+
+        # 2. 校验文件名、MIME、文件大小和文件内容
+        file_storage.validate_file(
+            filename=file.filename,
+            content_type=file.content_type,
+            content=image_bytes,
+        )
+
+        # 3. 图片识别不接受 PDF。
+        if file.content_type not in {
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+        }:
+            raise HTTPException(
+                status_code=400,
+                detail="AI 识别暂时只支持 JPG、PNG、WEBP 图片",
+            )
+
+        # 4. 调用视觉模型提取商品信息
+        extractor = ProductImageExtractor()
+        # 同步 SDK 放入线程池执行，避免阻塞 FastAPI 事件循环。
+        result = await run_in_threadpool(
+            extractor.extract,
+            image_bytes=image_bytes,
+            content_type=file.content_type,
+        )
+
+        # 5. 返回候选数据，不执行数据库写入。
+        return {
+            "message": "商品图片识别成功，请核对识别结果",
+            "data": result.model_dump(mode="json"),
+        }
+
+    except FileStorageError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+
+    except ProductImageExtractionError as exc:
+        # 上游模型限流时，向前端返回服务暂时不可用
+        # 其他上游错误统一返回 502，避免暴露第三方 API 内部细节
+        if exc.status_code == 429:
+            http_status = 503
+        elif exc.status_code == 504:
+            http_status = 504
+        else:
+            http_status = 502
+        raise HTTPException(
+            status_code=http_status,
+            detail=str(exc),
+        ) from exc
+
+    finally:
+        await file.close()
+
 
 @router.patch("/{product_id}", response_model=ProductResponse, summary="局部更新商品档案")
 def update_product_api(

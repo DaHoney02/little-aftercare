@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     MODEL_NAME:str="qwen4-max"
     EMBEDDING_MODEL:str="qwen3.7-text-embedding-flash"
 
+    # 视觉模型独立配置
+    VISION_API_KEY: str
+    VISION_BASE_URL: str
+    VISION_MODEL: str = "nvidia/nemotron-3.5-super-vl:free"
+
     # PostgreSQL配置
     POSTGRES_USER: str = "aftercare_app"
     POSTGRES_PASSWORD: str

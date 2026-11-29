@@ -13,6 +13,7 @@ import {
   getProductDetail,
   updateProduct,
   deleteProduct,
+  extractProductFromImage
 } from '../api/product.js'
 
 import '../styles/products.css'
@@ -270,6 +271,11 @@ export default function ProductsPage() {
   const [notice, setNotice] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
+  // AI 图片识别状态
+   const imageInputRef = useRef(null)
+   const [extracting, setExtracting] = useState(false)
+
+
   useEffect(
     () => () => {
       clearTimeout(modalCloseTimer.current)
@@ -346,6 +352,73 @@ export default function ProductsPage() {
       [name]: value,
     }))
   }
+
+  /**
+     * 选择图片后调用 AI 识别。
+     *
+     * 识别成功：
+     * 1. 获取候选商品信息。
+     * 2. 填充现有商品表单。
+     * 3. 打开新增商品弹窗。
+     * 4. 等待用户修改和确认。
+     *
+     * 这里不直接调用 createProduct()。
+     */
+    async function handleProductImageSelect(event) {
+      const file = event.target.files?.[0]
+
+      // 清空 input，允许用户再次选择同一张图片。
+      event.target.value = ''
+
+      if (!file) return
+
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        setError('请选择 JPG、PNG 或 WEBP 图片')
+        return
+      }
+
+      setExtracting(true)
+      setError('')
+      setNotice('')
+
+      try {
+        const result = await extractProductFromImage(file)
+
+        const data = result.data || {}
+
+        // 将 AI 候选结果转换成现有表单使用的格式。
+        setForm({
+          ...EMPTY_FORM,
+          name: data.name || '',
+          brand: data.brand || '',
+          model: data.model || '',
+          category: data.category || '',
+          purchase_price:
+            data.purchase_price == null
+              ? ''
+              : String(data.purchase_price),
+          purchase_date: data.purchase_date || '',
+          purchase_channel: data.purchase_channel || '',
+          description: data.description || '',
+        })
+
+        // AI 识别只进入新增模式，不覆盖现有商品。
+        setEditingProductId(null)
+        setModalType('create')
+
+        // 让现有新增弹窗承担人工确认流程。
+        setModalExpanded(true)
+
+        setNotice(
+          'AI 已完成图片识别，请检查信息并补充缺失字段'
+        )
+
+      } catch (err) {
+        setError(err.message || '商品图片识别失败')
+      } finally {
+        setExtracting(false)
+      }
+    }
 
   /**
    * 打开新增商品弹窗。
@@ -551,15 +624,48 @@ export default function ProductsPage() {
     <section className="products-page">
       {/* 页面标题 */}
       <div className="products-heading">
-        <div>
-          <div className="eyebrow">PRODUCT ARCHIVE</div>
-          <h2>商品档案</h2>
-          <p>集中管理购买过的商品信息，为售后事项留存依据。</p>
-        </div>
+          <div>
+            <div className="eyebrow">PRODUCT ARCHIVE</div>
+            <h2>商品档案</h2>
+            <p>集中管理购买过的商品信息，为售后事项留存依据。</p>
+          </div>
 
-        <button type="button" className="primary-button" onClick={openCreateModal}>
-          ＋ 新增商品
-        </button>
+          <div className="products-heading-actions">
+
+            {/* 隐藏的图片选择器 */}
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              hidden
+              onChange={handleProductImageSelect}
+            />
+
+            {/* AI 图片识别 */}
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={extracting}
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect()
+
+                setModalAnchorRect(rect)
+                imageInputRef.current?.click()
+              }}
+            >
+              {extracting ? 'AI 识别中...' : 'AI 图片识别'}
+            </button>
+
+            {/* 原有手动新增 */}
+            <button
+              type="button"
+              className="primary-button"
+              onClick={openCreateModal}
+            >
+              ＋ 新增商品
+            </button>
+
+          </div>
       </div>
 
       {/* 页面提示 */}
