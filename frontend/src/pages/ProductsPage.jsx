@@ -294,8 +294,6 @@ export default function ProductsPage() {
     // 保存 AI 无法识别的字段，提醒用户手动补充。
     const [extractMissingFields, setExtractMissingFields] = useState([])
 
-
-
   useEffect(
     () => () => {
       clearTimeout(modalCloseTimer.current)
