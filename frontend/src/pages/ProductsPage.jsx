@@ -31,6 +31,19 @@ const EMPTY_FORM = {
   description: '',
 }
 
+
+const AI_FIELD_LABELS = {
+  name: '商品名称',
+  brand: '品牌',
+  model: '型号',
+  category: '商品分类',
+  purchase_price: '购买价格',
+  purchase_date: '购买日期',
+  purchase_channel: '购买渠道',
+  description: '商品描述',
+}
+
+
 const PAGE_SIZE = 10
 
 // 形变展开时长，需与 products.css 中的 .5s 保持一致
@@ -272,8 +285,15 @@ export default function ProductsPage() {
   const [submitting, setSubmitting] = useState(false)
 
   // AI 图片识别状态
-   const imageInputRef = useRef(null)
-   const [extracting, setExtracting] = useState(false)
+    const imageInputRef = useRef(null)
+    const [extracting, setExtracting] = useState(false)
+
+    // 标记当前表单是否由 AI 图片识别填充。
+    const [imageExtracted, setImageExtracted] = useState(false)
+
+    // 保存 AI 无法识别的字段，提醒用户手动补充。
+    const [extractMissingFields, setExtractMissingFields] = useState([])
+
 
 
   useEffect(
@@ -353,40 +373,57 @@ export default function ProductsPage() {
     }))
   }
 
-  /**
-     * 选择图片后调用 AI 识别。
+
+    /**
+     * AI 商品图片识别。
      *
-     * 识别成功：
-     * 1. 获取候选商品信息。
-     * 2. 填充现有商品表单。
-     * 3. 打开新增商品弹窗。
-     * 4. 等待用户修改和确认。
-     *
-     * 这里不直接调用 createProduct()。
+     * 流程：
+     * 选择图片 -> 上传后端 -> 接收候选数据
+     * -> 填充新增表单 -> 用户确认 -> 手动保存。
      */
     async function handleProductImageSelect(event) {
       const file = event.target.files?.[0]
 
-      // 清空 input，允许用户再次选择同一张图片。
+      // 清空选择器，允许重复选择同一张图片。
       event.target.value = ''
 
       if (!file) return
 
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      // 前端先校验，减少无效上传。
+      const allowedTypes = [
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+      ]
+
+      if (!allowedTypes.includes(file.type)) {
         setError('请选择 JPG、PNG 或 WEBP 图片')
         return
       }
 
+      if (file.size > 10 * 1024 * 1024) {
+        setError('图片不能超过 10MB')
+        return
+      }
+
+      clearTimeout(modalCloseTimer.current)
+
       setExtracting(true)
       setError('')
       setNotice('')
+      setExtractMissingFields([])
+      setImageExtracted(false)
 
       try {
-        const result = await extractProductFromImage(file)
+        // 调用后端 /products/extract-image。
+        const response = await extractProductFromImage(file)
+        const data = response?.data
 
-        const data = result.data || {}
+        if (!data || typeof data !== 'object') {
+          throw new Error('识别结果格式异常，请重新上传')
+        }
 
-        // 将 AI 候选结果转换成现有表单使用的格式。
+        // 将 AI 结果转换为现有表单格式。
         setForm({
           ...EMPTY_FORM,
           name: data.name || '',
@@ -402,16 +439,20 @@ export default function ProductsPage() {
           description: data.description || '',
         })
 
-        // AI 识别只进入新增模式，不覆盖现有商品。
+        // 保存缺失字段，供用户检查和补充。
+        const missingFields = Array.isArray(data.missing_fields)
+          ? data.missing_fields
+          : []
+
+        setExtractMissingFields(missingFields)
+        setImageExtracted(true)
+
+        // 识别结果只进入新增模式，不覆盖已有商品。
         setEditingProductId(null)
         setModalType('create')
-
-        // 让现有新增弹窗承担人工确认流程。
         setModalExpanded(true)
 
-        setNotice(
-          'AI 已完成图片识别，请检查信息并补充缺失字段'
-        )
+        setNotice('图片识别完成，请核对并补充商品信息')
 
       } catch (err) {
         setError(err.message || '商品图片识别失败')
@@ -419,6 +460,7 @@ export default function ProductsPage() {
         setExtracting(false)
       }
     }
+
 
   /**
    * 打开新增商品弹窗。
@@ -430,6 +472,8 @@ export default function ProductsPage() {
     if (rect) setModalAnchorRect(rect)
 
     setForm({ ...EMPTY_FORM })
+    setImageExtracted(false)
+    setExtractMissingFields([])
     setEditingProductId(null)
     setModalType('create')
     setModalExpanded(true)
@@ -465,6 +509,8 @@ export default function ProductsPage() {
       setEditingProductId(productId)
       setModalType('edit')
       setModalExpanded(true)
+      setImageExtracted(false)
+      setExtractMissingFields([])
     } catch (err) {
       setError(err.message || '商品详情获取失败')
     }
@@ -501,6 +547,8 @@ export default function ProductsPage() {
       setEditingProductId(null)
       setForm({ ...EMPTY_FORM })
       setModalAnchorRect(null)
+      setImageExtracted(false)
+      setExtractMissingFields([])
     }, MORPH_DURATION)
   }
 
@@ -929,6 +977,25 @@ export default function ProductsPage() {
 
             <form onSubmit={handleSubmit} className="products-modal-form">
               <div className="products-modal-body">
+                {imageExtracted && (
+                  <div className="products-ai-result-hint">
+                    <div className="products-ai-result-title">
+                      <span>AI</span>
+                      <strong>图片识别结果已填入</strong>
+                    </div>
+
+                    <p>识别内容仅供参考，请核对后再保存商品档案。</p>
+
+                    {extractMissingFields.length > 0 && (
+                      <div className="products-ai-missing">
+                        <strong>需要手动补充：</strong>
+                        {extractMissingFields
+                          .map((field) => AI_FIELD_LABELS[field] || field)
+                          .join('、')}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="products-form-grid">
                   <label>
                     <span>商品名称 *</span>

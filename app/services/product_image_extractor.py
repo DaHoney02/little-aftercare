@@ -12,7 +12,6 @@
 
 注意：本服务只负责识别，不负责创建或修改数据库记录。
 """
-
 import base64
 import json
 import logging
@@ -33,7 +32,6 @@ from app.schemas.product_extract import ProductImageExtractResult
 
 
 logger = logging.getLogger(__name__)
-
 
 class ProductImageExtractionError(Exception):
     """商品图片识别异常。
@@ -74,13 +72,17 @@ class ProductImageExtractor:
     ) -> ProductImageExtractResult:
         """识别图片并返回经过 Schema 校验的商品信息。"""
 
-        # 1. 基础输入校验
+        # 1. 基础输入校验（路由层已校验，这里作为最后防线）
         if not image_bytes:
-            raise ProductImageExtractionError("图片内容不能为空")
+            raise ProductImageExtractionError(
+                "图片内容不能为空",
+                status_code=400,
+            )
 
         if content_type not in self.ALLOWED_TYPES:
             raise ProductImageExtractionError(
-                "暂时只支持 JPG、PNG、WEBP 图片"
+                "暂时只支持 JPG、PNG、WEBP 图片",
+                status_code=400,
             )
 
         # 2. 将图片转换为 Base64 Data URL
@@ -148,25 +150,47 @@ JSON 必须包含以下字段：
         ]
 
         try:
-            # 4. 调用 OpenRouter 视觉模型
+            # 4. 调用视觉模型
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=messages,
                 temperature=0,
-                max_tokens=1200,
+                max_tokens=2000,
+                # 关闭默认推理模式。
+                # 当前任务是商品字段提取，不需要复杂的多步推理。
+                extra_body={
+                    "reasoning": {
+                        "enabled": False,
+                    }
+                },
                 response_format={
                     "type": "json_object",
                 },
             )
 
             # 5. 提取模型返回文本
-            answer = self._extract_text_content(
-                response.choices[0].message.content
-            )
+            if not response.choices:
+                logger.error(
+                    "视觉模型返回空 choices，response_id=%s",
+                    getattr(response, "id", None),
+                )
+                raise ProductImageExtractionError(
+                    "视觉模型没有返回有效候选结果",
+                    status_code=502,
+                )
+
+            choice = response.choices[0]
+            answer = self._extract_text_content(choice.message.content)
 
             if not answer:
+                logger.error(
+                    "视觉模型返回内容为空：response_id=%s, finish_reason=%s",
+                    getattr(response, "id", None),
+                    choice.finish_reason,
+                )
                 raise ProductImageExtractionError(
-                    "视觉模型未返回有效内容"
+                    "视觉模型返回内容为空，请检查模型响应",
+                    status_code=502,
                 )
 
             # 6. 解析 JSON
@@ -175,10 +199,8 @@ JSON 必须包含以下字段：
             # 7. 使用 Pydantic 校验模型返回的数据
             result = ProductImageExtractResult.model_validate(payload)
 
-            logger.info(
-                "商品图片识别成功，商品名称：%s",
-                result.name,
-            )
+            # 成功日志降为 DEBUG，避免每请求一条 INFO
+            logger.debug("商品图片识别成功，商品名称：%s", result.name)
 
             return result
 
@@ -186,39 +208,36 @@ JSON 必须包含以下字段：
             raise
 
         except AuthenticationError as exc:
-            logger.exception("OpenRouter API Key 认证失败")
+            # 配置类问题，不需要 traceback
+            logger.error("视觉识别服务认证失败，请检查 VISION_API_KEY 配置")
             raise ProductImageExtractionError(
                 "视觉识别服务认证失败，请检查服务配置",
                 status_code=401,
             ) from exc
 
         except RateLimitError as exc:
-            logger.warning("视觉模型请求触发限流")
+            # 限流是预期内，warning 即可
+            logger.warning("视觉模型请求触发限流，稍后重试")
             raise ProductImageExtractionError(
                 "视觉识别服务当前请求较多，请稍后重试",
                 status_code=429,
             ) from exc
 
         except APITimeoutError as exc:
-            logger.exception("视觉模型请求超时")
+            logger.warning("视觉模型请求超时")
             raise ProductImageExtractionError(
                 "视觉识别请求超时，请稍后重试",
                 status_code=504,
             ) from exc
 
         except APIConnectionError as exc:
-            logger.exception("无法连接视觉模型服务")
+            logger.warning("无法连接视觉模型服务")
             raise ProductImageExtractionError(
                 "暂时无法连接视觉识别服务，请稍后重试",
                 status_code=502,
             ) from exc
 
         except APIStatusError as exc:
-            logger.exception(
-                "视觉模型服务返回 HTTP 错误：%s",
-                exc.status_code,
-            )
-
             if exc.status_code == 402:
                 message = "视觉模型当前额度不足或该模型端点不可用"
             elif exc.status_code == 403:
@@ -230,27 +249,44 @@ JSON 必须包含以下字段：
             else:
                 message = "视觉识别服务暂时异常，请稍后重试"
 
+            # 上游 HTTP 错误，warning 即可，不刷 traceback
+            logger.warning(
+                "视觉模型服务返回 HTTP 错误：status=%s",
+                exc.status_code,
+            )
             raise ProductImageExtractionError(
                 message,
                 status_code=exc.status_code,
             ) from exc
 
         except ValidationError as exc:
-            logger.exception("视觉模型返回的数据未通过 Schema 校验")
+            # 只记错误数量，不记字段内容，避免泄露用户数据
+            logger.warning(
+                "视觉模型返回的数据未通过 Schema 校验，errors=%d",
+                exc.error_count(),
+            )
             raise ProductImageExtractionError(
-                "模型返回的商品信息不符合数据格式要求"
+                "模型返回的商品信息不符合数据格式要求",
+                status_code=502,
             ) from exc
 
         except (IndexError, AttributeError, TypeError) as exc:
-            logger.exception("视觉模型响应结构异常")
+            # 响应结构异常，warning 足够，记录异常类型即可
+            logger.warning(
+                "视觉模型响应结构异常：%s",
+                type(exc).__name__,
+            )
             raise ProductImageExtractionError(
-                "视觉模型返回的数据格式异常"
+                "视觉模型返回的数据格式异常",
+                status_code=502,
             ) from exc
 
         except Exception as exc:
+            # 未知异常保留完整 traceback，便于排查
             logger.exception("商品图片识别发生未知异常")
             raise ProductImageExtractionError(
-                "商品图片识别失败，请稍后重试"
+                "商品图片识别失败，请稍后重试",
+                status_code=502,
             ) from exc
 
     @staticmethod
@@ -283,7 +319,6 @@ JSON 必须包含以下字段：
         优先解析完整内容；如果模型额外输出了少量说明文字，
         则尝试从内容中定位第一个 JSON 对象。
         """
-
         content = content.strip()
 
         # 去除 Markdown JSON 代码块标记
@@ -318,14 +353,20 @@ JSON 必须包含以下字段：
                     continue
 
             if payload is None:
-                logger.exception("模型返回内容无法解析为 JSON")
+                # 只记长度，不记内容，避免写入用户图片文字
+                logger.warning(
+                    "视觉模型返回内容无法解析为 JSON，content_length=%d",
+                    len(content),
+                )
                 raise ProductImageExtractionError(
-                    "无法解析视觉模型返回的商品信息"
+                    "无法解析视觉模型返回的商品信息",
+                    status_code=502,
                 )
 
         if not isinstance(payload, dict):
             raise ProductImageExtractionError(
-                "模型返回的数据必须是 JSON 对象"
+                "模型返回的数据必须是 JSON 对象",
+                status_code=502,
             )
 
         return payload

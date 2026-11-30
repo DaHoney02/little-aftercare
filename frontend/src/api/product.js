@@ -63,14 +63,19 @@ export function deleteProduct(productId) {
   })
 }
 
-/**AI商品图片识别*/
+/**
+ * AI 商品图片识别
+ *
+ * 上传图片，返回商品候选信息。
+ * 后端只负责识别，不会直接创建商品。
+ */
+export function extractProductFromImage(file) {
+  const formData = new FormData()
+  formData.append('file', file)
 
-export function extractProductFromImage(file){
-   const formData = new FormData()
+  return request('/products/extract-image', {
+    method: 'POST',
+    body: formData,
+  })
+}
 
-   formData.append('file',file)
-
-   return request('/products/extract-image',{
-      method:'POST',
-      body:formData
-})
