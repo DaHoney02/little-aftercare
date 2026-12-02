@@ -109,7 +109,7 @@
 /* 搜索、筛选和排序 */
 .products-query-panel {
   display: grid;
-  grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(130px, 1fr)) auto;
+  grid-template-columns: minmax(220px, 2fr) repeat(2, minmax(150px, 1fr)) auto;
   align-items: end;
   gap: 11px;
   margin-bottom: 15px;

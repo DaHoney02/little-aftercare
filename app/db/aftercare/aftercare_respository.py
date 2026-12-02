@@ -51,6 +51,7 @@ def get_record(
 # _xxx：下划线开头前缀，表示“内部使用”标记
 _SORT_COLUMNS = {
     "created_at": AftercareRecord.created_at,
+    "title":AftercareRecord.title,
     "purchase_date": AftercareRecord.purchase_date,
     "return_deadline": AftercareRecord.return_deadline,
     "warranty_deadline": AftercareRecord.warranty_deadline,

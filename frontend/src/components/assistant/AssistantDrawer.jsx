@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef,useState } from 'react'
 import { useAssistantChat } from './useAssistantChat.js'
 import '../../styles/assistant.css'
 
@@ -21,6 +21,15 @@ function AssistantDrawer({ open, onClose }) {
   } = useAssistantChat()
 
   if (!open) return null
+
+  const messagesEndRef = useRef(null)
+
+  useEffect(() => {
+      messagesEndRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'end',
+      })
+  }, [messages, loading, error])
 
   /**
    * 发送消息。
@@ -76,6 +85,7 @@ function AssistantDrawer({ open, onClose }) {
             onClick={resetChat}
             title="开启新会话"
             aria-label="开启新会话"
+            disabled={loading}
           >
             ↻
           </button>
@@ -160,6 +170,7 @@ function AssistantDrawer({ open, onClose }) {
             {error}
           </div>
         )}
+        <div ref={messagesEndRef}/>
       </div>
 
       {/* 输入区域 */}

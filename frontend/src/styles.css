@@ -1691,4 +1691,178 @@ textarea:focus-visible {
   }
 }
 
+/* =========================================================
+   全局下拉框设计系统
+   适用于售后记录、商品档案、购物凭证、任务中心
+========================================================= */
+
+/* 所有下拉框统一基础外观 */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+
+  min-width: 0;
+  padding-right: 36px !important;
+
+  border: 1px solid #e1e8df;
+  border-radius: 10px;
+
+  background-color: #fff;
+
+  /* 使用 CSS 渐变绘制统一的下拉箭头 */
+  background-image:
+    linear-gradient(45deg, transparent 50%, #78917c 50%),
+    linear-gradient(135deg, #78917c 50%, transparent 50%);
+
+  background-position:
+    calc(100% - 17px) 50%,
+    calc(100% - 12px) 50%;
+
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+
+  color: #405046;
+  font-family: inherit;
+  font-size: 13px;
+
+  cursor: pointer;
+
+  transition:
+    border-color .18s ease,
+    box-shadow .18s ease,
+    background-color .18s ease,
+    color .18s ease;
+}
+
+/* 鼠标悬停 */
+select:hover:not(:disabled) {
+  border-color: #b9cfbb;
+  background-color: #fbfdfb;
+}
+
+/* 聚焦 */
+select:focus {
+  border-color: #88ad94;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(91, 132, 99, .12);
+}
+
+/* 禁用 */
+select:disabled {
+  opacity: .55;
+  background-color: #f3f5f2;
+  cursor: not-allowed;
+}
+
+/* 下拉选项基础样式 */
+select option {
+  padding: 10px;
+  background-color: #fff;
+  color: #405046;
+}
+
+/* -------------------------
+   业务状态颜色
+------------------------- */
+
+/* 待处理：暖黄色 */
+option[value="pending"] {
+  color: #98763f;
+  background-color: #fbf5e9;
+}
+
+/* 处理中：蓝色 */
+option[value="processing"],
+option[value="in_progress"] {
+  color: #668097;
+  background-color: #eef4f8;
+}
+
+/* 已完成：绿色 */
+option[value="completed"] {
+  color: #52805d;
+  background-color: #edf5ee;
+}
+
+/* 已取消：灰色 */
+option[value="cancelled"] {
+  color: #858b85;
+  background-color: #f3f3f1;
+}
+
+/* -------------------------
+   任务优先级颜色
+------------------------- */
+
+option[value="low"] {
+  color: #729078;
+  background-color: #edf5ee;
+}
+
+option[value="medium"] {
+  color: #98763f;
+  background-color: #fbf5e9;
+}
+
+option[value="high"] {
+  color: #ae6256;
+  background-color: #fbefec;
+}
+
+option[value="urgent"] {
+  color: #a33e38;
+  background-color: #fbe8e5;
+}
+
+/* -------------------------
+   售后期限颜色
+------------------------- */
+
+option[value="return"] {
+  color: #ae7747;
+  background-color: #fbf2e9;
+}
+
+option[value="warranty"] {
+  color: #668097;
+  background-color: #eef4f8;
+}
+
+/* -------------------------
+   排序字段颜色
+------------------------- */
+
+option[value="created_at"] {
+  color: #54805e;
+}
+
+option[value="updated_at"] {
+  color: #668097;
+}
+
+option[value="name"],
+option[value="title"] {
+  color: #8070a1;
+}
+
+option[value="purchase_date"] {
+  color: #a77c42;
+}
+
+option[value="purchase_price"] {
+  color: #ae6256;
+}
+
+/* 全部、不关联、未选择等默认选项 */
+option[value=""] {
+  color: #89938b;
+}
+
+/* 减少动画偏好 */
+@media (prefers-reduced-motion: reduce) {
+  select {
+    transition: none;
+  }
+}
+
 

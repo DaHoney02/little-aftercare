@@ -73,6 +73,7 @@ def get_aftercare_list(
         sort_order:Literal["asc","desc"] ="desc",
         sort_by:Literal[
             "created_at",
+            "title",
             "purchase_date",
             "return_deadline",
             "warranty_deadline"

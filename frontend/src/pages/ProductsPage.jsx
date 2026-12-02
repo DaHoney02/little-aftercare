@@ -284,15 +284,20 @@ export default function ProductsPage() {
   const [notice, setNotice] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
+  // 弹窗级错误：保存错误显示在表单弹窗内部，删除错误显示在删除确认弹窗内部，
+  // 避免被全屏遮罩挡住。
+  const [modalError, setModalError] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+
   // AI 图片识别状态
-    const imageInputRef = useRef(null)
-    const [extracting, setExtracting] = useState(false)
+  const imageInputRef = useRef(null)
+  const [extracting, setExtracting] = useState(false)
 
-    // 标记当前表单是否由 AI 图片识别填充。
-    const [imageExtracted, setImageExtracted] = useState(false)
+  // 标记当前表单是否由 AI 图片识别填充。
+  const [imageExtracted, setImageExtracted] = useState(false)
 
-    // 保存 AI 无法识别的字段，提醒用户手动补充。
-    const [extractMissingFields, setExtractMissingFields] = useState([])
+  // 保存 AI 无法识别的字段，提醒用户手动补充。
+  const [extractMissingFields, setExtractMissingFields] = useState([])
 
   useEffect(
     () => () => {
@@ -361,6 +366,9 @@ export default function ProductsPage() {
 
   /**
    * 更新表单字段。
+   *
+   * 用户一旦修改内容就清掉上一次的保存错误，
+   * 否则旧的「请填写商品名称」会一直挂在表单顶部。
    */
   function handleFormChange(event) {
     const { name, value } = event.target
@@ -369,95 +377,98 @@ export default function ProductsPage() {
       ...currentForm,
       [name]: value,
     }))
+
+    setModalError('')
   }
 
 
-    /**
-     * AI 商品图片识别。
-     *
-     * 流程：
-     * 选择图片 -> 上传后端 -> 接收候选数据
-     * -> 填充新增表单 -> 用户确认 -> 手动保存。
-     */
-    async function handleProductImageSelect(event) {
-      const file = event.target.files?.[0]
+  /**
+   * AI 商品图片识别。
+   *
+   * 流程：
+   * 选择图片 -> 上传后端 -> 接收候选数据
+   * -> 填充新增表单 -> 用户确认 -> 手动保存。
+   */
+  async function handleProductImageSelect(event) {
+    const file = event.target.files?.[0]
 
-      // 清空选择器，允许重复选择同一张图片。
-      event.target.value = ''
+    // 清空选择器，允许重复选择同一张图片。
+    event.target.value = ''
 
-      if (!file) return
+    if (!file) return
 
-      // 前端先校验，减少无效上传。
-      const allowedTypes = [
-        'image/jpeg',
-        'image/png',
-        'image/webp',
-      ]
+    // 前端先校验，减少无效上传。
+    const allowedTypes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ]
 
-      if (!allowedTypes.includes(file.type)) {
-        setError('请选择 JPG、PNG 或 WEBP 图片')
-        return
-      }
-
-      if (file.size > 10 * 1024 * 1024) {
-        setError('图片不能超过 10MB')
-        return
-      }
-
-      clearTimeout(modalCloseTimer.current)
-
-      setExtracting(true)
-      setError('')
-      setNotice('')
-      setExtractMissingFields([])
-      setImageExtracted(false)
-
-      try {
-        // 调用后端 /products/extract-image。
-        const response = await extractProductFromImage(file)
-        const data = response?.data
-
-        if (!data || typeof data !== 'object') {
-          throw new Error('识别结果格式异常，请重新上传')
-        }
-
-        // 将 AI 结果转换为现有表单格式。
-        setForm({
-          ...EMPTY_FORM,
-          name: data.name || '',
-          brand: data.brand || '',
-          model: data.model || '',
-          category: data.category || '',
-          purchase_price:
-            data.purchase_price == null
-              ? ''
-              : String(data.purchase_price),
-          purchase_date: data.purchase_date || '',
-          purchase_channel: data.purchase_channel || '',
-          description: data.description || '',
-        })
-
-        // 保存缺失字段，供用户检查和补充。
-        const missingFields = Array.isArray(data.missing_fields)
-          ? data.missing_fields
-          : []
-
-        setExtractMissingFields(missingFields)
-        setImageExtracted(true)
-
-        // 识别结果只进入新增模式，不覆盖已有商品。
-        setEditingProductId(null)
-        setModalType('create')
-        setModalExpanded(true)
-
-        setNotice('图片识别完成，请核对并补充商品信息')
-
-      } catch (err) {
-        setError(err.message || '商品图片识别失败')
-      } finally {
-        setExtracting(false)
-      }
+    if (!allowedTypes.includes(file.type)) {
+      setError('请选择 JPG、PNG 或 WEBP 图片')
+      return
     }
+
+    if (file.size > 10 * 1024 * 1024) {
+      setError('图片不能超过 10MB')
+      return
+    }
+
+    clearTimeout(modalCloseTimer.current)
+
+    setExtracting(true)
+    setError('')
+    setNotice('')
+    setModalError('')
+    setExtractMissingFields([])
+    setImageExtracted(false)
+
+    try {
+      // 调用后端 /products/extract-image。
+      const response = await extractProductFromImage(file)
+      const data = response?.data
+
+      if (!data || typeof data !== 'object') {
+        throw new Error('识别结果格式异常，请重新上传')
+      }
+
+      // 将 AI 结果转换为现有表单格式。
+      setForm({
+        ...EMPTY_FORM,
+        name: data.name || '',
+        brand: data.brand || '',
+        model: data.model || '',
+        category: data.category || '',
+        purchase_price:
+          data.purchase_price == null
+            ? ''
+            : String(data.purchase_price),
+        purchase_date: data.purchase_date || '',
+        purchase_channel: data.purchase_channel || '',
+        description: data.description || '',
+      })
+
+      // 保存缺失字段，供用户检查和补充。
+      const missingFields = Array.isArray(data.missing_fields)
+        ? data.missing_fields
+        : []
+
+      setExtractMissingFields(missingFields)
+      setImageExtracted(true)
+
+      // 识别结果只进入新增模式，不覆盖已有商品。
+      setEditingProductId(null)
+      setModalType('create')
+      setModalExpanded(true)
+
+      setNotice('图片识别完成，请核对并补充商品信息')
+
+    } catch (err) {
+      setError(err.message || '商品图片识别失败')
+    } finally {
+      setExtracting(false)
+    }
+  }
 
 
   /**
@@ -467,6 +478,7 @@ export default function ProductsPage() {
     const rect = event?.currentTarget?.getBoundingClientRect?.()
 
     clearTimeout(modalCloseTimer.current)
+    setModalError('')
     if (rect) setModalAnchorRect(rect)
 
     setForm({ ...EMPTY_FORM })
@@ -476,6 +488,7 @@ export default function ProductsPage() {
     setModalType('create')
     setModalExpanded(true)
     setError('')
+
   }
 
   /**
@@ -487,6 +500,12 @@ export default function ProductsPage() {
   async function openEditModal(productId, anchorEl) {
     const rect = anchorEl?.getBoundingClientRect?.()
     if (rect) setModalAnchorRect(rect)
+
+    // 清掉上一次关闭动画遗留的定时器，
+    // 否则它会在新弹窗展开后把表单数据清空。
+    clearTimeout(modalCloseTimer.current)
+
+    setModalError('')
     setError('')
 
     try {
@@ -536,10 +555,17 @@ export default function ProductsPage() {
    *
    * 先让形变收回，500ms 后再清理数据：
    * 收缩过程中表单内容仍在，不会出现「弹窗还在、字段已空」的跳变。
+   *
+   * force 为 true 时允许在保存过程中强制关闭，
+   * 只在保存成功后由 handleSubmit 传入。
    */
-  function closeModal() {
+  function closeModal(force = false) {
+    // 保存过程中禁止通过遮罩、Esc 或关闭按钮退出。
+    if (submitting && !force) return
+
     setModalExpanded(false)
     clearTimeout(modalCloseTimer.current)
+
     modalCloseTimer.current = window.setTimeout(() => {
       setModalType('')
       setEditingProductId(null)
@@ -547,6 +573,7 @@ export default function ProductsPage() {
       setModalAnchorRect(null)
       setImageExtracted(false)
       setExtractMissingFields([])
+      setModalError('')
     }, MORPH_DURATION)
   }
 
@@ -561,11 +588,13 @@ export default function ProductsPage() {
 
   function closeDelete() {
     if (deleting) return
+
     setDeleteExpanded(false)
     clearTimeout(deleteCloseTimer.current)
     deleteCloseTimer.current = window.setTimeout(() => {
       setDeletingProduct(null)
       setDeleteAnchorRect(null)
+      setDeleteError('')
     }, MORPH_DURATION)
   }
 
@@ -575,13 +604,29 @@ export default function ProductsPage() {
   async function handleSubmit(event) {
     event.preventDefault()
 
+    // 防止网络较慢时重复点击产生多次请求。
+    if (submitting) return
+
     if (!form.name.trim()) {
-      setError('请填写商品名称')
+      setModalError('请填写商品名称')
+      return
+    }
+
+    const price =
+      form.purchase_price.trim() === ''
+        ? null
+        : Number(form.purchase_price)
+
+    if (
+      price !== null &&
+      (!Number.isFinite(price) || price < 0)
+    ) {
+      setModalError('购买价格必须是大于或等于 0 的有效数字')
       return
     }
 
     setSubmitting(true)
-    setError('')
+    setModalError('')
 
     // 整理提交数据。
     // 空字符串转为 null，避免把空字符串写入可选字段。
@@ -590,7 +635,7 @@ export default function ProductsPage() {
       brand: form.brand.trim() || null,
       model: form.model.trim() || null,
       category: form.category.trim() || null,
-      purchase_price: form.purchase_price === '' ? null : Number(form.purchase_price),
+      purchase_price: price,
       purchase_date: form.purchase_date || null,
       purchase_channel: form.purchase_channel.trim() || null,
       description: form.description.trim() || null,
@@ -605,12 +650,14 @@ export default function ProductsPage() {
         setNotice('商品档案更新成功')
       }
 
-      closeModal()
+      // 保存成功，强制关闭（绕过 submitting 守卫）。
+      closeModal(true)
 
       // 保存完成后重新加载列表。
       await loadProducts()
     } catch (err) {
-      setError(err.message || '商品保存失败')
+      // 保存错误显示在弹窗内部，不再用页面级 setError。
+      setModalError(err.message || '商品保存失败，请重试')
     } finally {
       setSubmitting(false)
     }
@@ -625,16 +672,15 @@ export default function ProductsPage() {
     if (rect) setDeleteAnchorRect(rect)
 
     setDeletingProduct(product)
+    setDeleteError('')
     setDeleteExpanded(true)
   }
 
-  async function handleDelete(product) {
-    if (!deleteProduct || deleting) {
-      return
-    }
+  async function handleDelete() {
+    if (!deletingProduct || deleting) return
 
     setDeleting(true)
-    setError('')
+    setDeleteError('')
 
     try {
       await deleteProduct(deletingProduct.id)
@@ -648,7 +694,7 @@ export default function ProductsPage() {
         await loadProducts()
       }
     } catch (err) {
-      setError(err.message || '商品删除失败')
+      setDeleteError(err.message || '商品删除失败，请重试')
     } finally {
       setDeleting(false)
     }
@@ -733,14 +779,6 @@ export default function ProductsPage() {
         </div>
       )}
 
-      {/* 商品统计 */}
-      <div className="products-summary">
-        <div>
-          <span>商品档案总数</span>
-          <strong>{total}</strong>
-        </div>
-      </div>
-
       {/* 搜索和筛选 */}
       <div className="products-query-panel">
         <label className="products-search">
@@ -771,36 +809,32 @@ export default function ProductsPage() {
           />
         </label>
 
+
         <label className="products-control">
-          <span>排序字段</span>
+          <span>排序方式</span>
+
           <select
-            value={sortBy}
+            value={`${sortBy}:${sortOrder}`}
             onChange={(event) => {
-              setSortBy(event.target.value)
+              const [nextSortBy, nextSortOrder] =
+                event.target.value.split(':')
+
+              setSortBy(nextSortBy)
+              setSortOrder(nextSortOrder)
               setPage(1)
             }}
           >
-            <option value="created_at">创建时间</option>
-            <option value="updated_at">更新时间</option>
-            <option value="name">商品名称</option>
-            <option value="purchase_date">购买日期</option>
-            <option value="purchase_price">购买价格</option>
+            <option value="updated_at:desc">最近更新</option>
+            <option value="updated_at:asc">最早更新</option>
+
+            <option value="purchase_date:desc">购买日期从近到远</option>
+            <option value="purchase_date:asc">购买日期从远到近</option>
+
+            <option value="purchase_price:desc">价格从高到低</option>
+            <option value="purchase_price:asc">价格从低到高</option>
           </select>
         </label>
 
-        <label className="products-control">
-          <span>排序方向</span>
-          <select
-            value={sortOrder}
-            onChange={(event) => {
-              setSortOrder(event.target.value)
-              setPage(1)
-            }}
-          >
-            <option value="desc">降序</option>
-            <option value="asc">升序</option>
-          </select>
-        </label>
 
         <button type="button" className="secondary-button" onClick={resetFilters}>
           重置条件
@@ -852,12 +886,9 @@ export default function ProductsPage() {
                 <div className="product-card-meta">
                   <span>购买价格：{formatPrice(product.purchase_price)}</span>
                   <span>购买日期：{formatDate(product.purchase_date)}</span>
-                  <span>购买渠道：{product.purchase_channel || '未填写'}</span>
                 </div>
 
-                {product.description && (
-                  <p className="product-description">{product.description}</p>
-                )}
+
               </div>
 
               <div className="product-card-actions">
@@ -932,6 +963,13 @@ export default function ProductsPage() {
               删除后将无法恢复，请谨慎操作。
             </p>
 
+            {/* 删除失败提示：放在弹窗内部，不会被遮罩挡住 */}
+            {deleteError && (
+              <div className="products-alert error" role="alert">
+                {deleteError}
+              </div>
+            )}
+
             <div className="products-modal-actions">
               <button
                 type="button"
@@ -968,13 +1006,25 @@ export default function ProductsPage() {
                 <h3>{modalType === 'create' ? '新增商品' : '编辑商品'}</h3>
               </div>
 
-              <button type="button" className="icon-button" onClick={closeModal}>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={closeModal}
+                disabled={submitting}
+              >
                 ×
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="products-modal-form">
               <div className="products-modal-body">
+                {/* 保存错误提示：放在表单最前面 */}
+                {modalError && (
+                  <div className="products-alert error" role="alert">
+                    {modalError}
+                  </div>
+                )}
+
                 {imageExtracted && (
                   <div className="products-ai-result-hint">
                     <div className="products-ai-result-title">
