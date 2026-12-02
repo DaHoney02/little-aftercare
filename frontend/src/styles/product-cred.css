@@ -209,6 +209,9 @@
 }
 
 .credential-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 7px 11px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -217,6 +220,7 @@
   font-size: 13px;
   cursor: pointer;
 }
+.credential-action-icon { width: 14px; height: 14px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 .credential-actions button:hover {
   border-color: var(--green);
@@ -396,6 +400,17 @@
 .credentials-confirm-modal .credentials-modal-actions {
   justify-content: center;
 }
+
+.credentials-modal-backdrop { z-index: 2147483000; padding: clamp(16px, 4vw, 48px); }
+.credentials-preview-backdrop { z-index: 2147483001; }
+.credentials-modal, .credentials-confirm-modal, .credentials-preview-modal {
+  max-height: min(900px, calc(100dvh - 48px));
+  border-radius: 20px;
+  box-shadow: 0 32px 90px rgba(20, 39, 29, .24), 0 4px 14px rgba(20, 39, 29, .08);
+}
+.credentials-confirm-modal { display: flex; flex-direction: column; gap: 14px; }
+.credentials-confirm-modal h3, .credentials-confirm-modal p { margin: 0; }
+.credentials-confirm-modal .credentials-modal-actions { margin-top: 10px; }
 
 .credentials-preview-backdrop {
   z-index: 1010;
@@ -663,7 +678,7 @@
 
 
 @media (max-width: 760px) {
-  .credentials-modal-backdrop { padding: 10px; }
+  .credentials-modal-backdrop { padding: 12px; }
   .credentials-modal { width: 100%; max-width: 100%; max-height: calc(100dvh - 20px); padding: 18px; }
   .credentials-modal-heading { top: -18px; margin: -18px -18px 16px; padding: 18px 18px 12px; }
 }

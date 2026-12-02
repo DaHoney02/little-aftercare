@@ -55,7 +55,33 @@ const toDateTimeLocal = (value) => {
    ========================================================= */
 function MorphViewport({ anchorRect, expanded, children, onBackdropMouseDown, className = '' }) {
   const viewportRef = useRef(null)
+  const returnFocusRef = useRef(null)
   const [entered, setEntered] = useState(false)
+
+  useEffect(() => {
+    if (!expanded) return undefined
+    returnFocusRef.current = document.activeElement
+    const frame = requestAnimationFrame(() => {
+      const dialog = viewportRef.current?.querySelector('[role="dialog"]')
+      const target = dialog?.querySelector('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)')
+      ;(target || dialog)?.focus?.()
+    })
+    const onKeyDown = (event) => {
+      if (event.key !== 'Tab') return
+      const dialog = viewportRef.current?.querySelector('[role="dialog"]')
+      const items = [...(dialog?.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])') || [])]
+      if (!items.length) { event.preventDefault(); dialog?.focus?.(); return }
+      const first = items[0], last = items[items.length - 1]
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('keydown', onKeyDown)
+      returnFocusRef.current?.focus?.()
+    }
+  }, [expanded])
 
   useLayoutEffect(() => {
     const el = viewportRef.current
@@ -171,7 +197,7 @@ function MorphConfirm({
       className={`task-morph ${themeClass}`}
       onBackdropMouseDown={handleClose}
     >
-      <div className={`task-morph-card ${expanded ? 'is-visible' : ''}`}>
+      <div className={`task-morph-card ${expanded ? 'is-visible' : ''}`} role="dialog" aria-modal="true" aria-labelledby="task-confirm-title" tabIndex={-1}>
         <button
           type="button"
           className="task-morph-close"
@@ -180,7 +206,7 @@ function MorphConfirm({
         >
           ✕
         </button>
-        <div className="task-morph-title">{title}</div>
+        <div className="task-morph-title" id="task-confirm-title">{title}</div>
         <p className="task-morph-desc">{description}</p>
         <div className="task-morph-actions">
           <button
@@ -1234,8 +1260,8 @@ function TaskCenter({ targetSourceKey = null, targetTaskId = null }) {
               </button>
             </div>
           )}
-          <form className="task-modal" onSubmit={saveTask}>
-            <div className="task-modal-heading">
+          <form className="task-modal" role="dialog" aria-modal="true" aria-labelledby="task-modal-title" tabIndex={-1} onSubmit={saveTask}>
+            <div className="task-modal-heading" id="task-modal-title">
               <div>
                 <div className="eyebrow">TASK DETAILS</div>
                 <h2>{editingTask ? '编辑任务' : '创建任务'}</h2>

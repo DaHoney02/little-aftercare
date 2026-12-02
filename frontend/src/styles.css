@@ -86,6 +86,30 @@ img { display: block; max-width: 100%; }
   border-radius: 6px;
 }
 
+/* Shared interaction details: quiet focus, clear feedback, and breathable surfaces. */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline-color: var(--green);
+  box-shadow: 0 0 0 4px rgba(35, 92, 72, .11);
+}
+
+:where(.record-modal, .task-modal, .products-modal, .credentials-modal, .profile-modal) {
+  scroll-margin-block: 20px;
+}
+
+:where(.record-modal, .task-modal, .products-modal, .credentials-modal, .profile-modal) :where(h2, h3) {
+  letter-spacing: -.025em;
+}
+
+:where(.primary-button, .secondary-button, .icon-button, .auth-submit, .credentials-primary-button, .profile-primary-button):active:not(:disabled) {
+  transform: translateY(1px) scale(.985);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(.record-card, .product-card, .credential-card, .profile-card, .task-card) {
+    transition: transform var(--transition-soft), box-shadow var(--transition-soft), border-color var(--transition-fast);
+  }
+}
+
 /* App.jsx 使用内联 SVG 图标，不增加第三方图标依赖。 */
 .app-icon {
   display: inline-block;
@@ -253,6 +277,22 @@ input, textarea, select {
   background: #f4f8f3;
   color: var(--green);
 }
+
+.icon-button {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #fff, #f4f7f3);
+  color: #52675a;
+  font-size: 20px;
+  line-height: 1;
+}
+.danger-button, .credentials-danger-button { color: #fff; background: linear-gradient(135deg, #b85e55, #9f4944); border-color: #a94f49; }
+.danger-button:hover:not(:disabled), .credentials-danger-button:hover:not(:disabled) { background: #98413d; }
+.credentials-primary-button, .profile-primary-button { background: var(--green); border-color: var(--green); color: #fff; }
+.credentials-secondary-button, .profile-secondary-button { color: #53665b; background: #f3f6f1; border-color: #e0e8df; }
 
 .record-actions button {
   min-height: 32px;
@@ -1029,9 +1069,7 @@ input, textarea, select {
   }
 }
  .record-modal-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: block;
   width: min(560px, 100%);
   max-height: calc(100dvh - 48px);
   min-height: 0;
@@ -1039,14 +1077,21 @@ input, textarea, select {
 }
 .record-modal-wrap .record-modal {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
   width: 100%;
   min-height: 0;
+  height: min(720px, calc(100dvh - 48px));
   max-height: 100%;
   overflow-x: hidden;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.record-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding: 0 4px 12px 0;
 }
 .modal-form-error,
 .modal-auth-error {
@@ -1077,8 +1122,7 @@ input, textarea, select {
 }
 .modal-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 20px; }
 .record-modal-wrap .modal-heading {
-  position: sticky;
-  top: -25px;
+  position: relative;
   z-index: 3;
   flex: 0 0 auto;
   margin: -25px -25px 20px;
@@ -1086,10 +1130,22 @@ input, textarea, select {
   border-bottom: 1px solid #edf1ec;
   background: #fff;
 }
-.record-modal-wrap .modal-actions { flex: 0 0 auto; }
+.record-modal-wrap .modal-actions {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 auto;
+  margin: 0 -25px -25px;
+  padding: 14px 25px 25px;
+  border-top: 1px solid #edf1ec;
+  background: rgba(255, 255, 255, .96);
+  backdrop-filter: blur(10px);
+}
+.record-editor-backdrop { z-index: 1005; }
 .record-modal-wrap .record-modal::-webkit-scrollbar { width: 8px; }
 .record-modal-wrap .record-modal::-webkit-scrollbar-thumb { border: 2px solid #fff; border-radius: 8px; background: #cbd8cc; }
 .record-modal-wrap .record-modal::-webkit-scrollbar-thumb:hover { background: #aebfaf; }
+.record-modal-body::-webkit-scrollbar { width: 8px; }
+.record-modal-body::-webkit-scrollbar-thumb { border: 2px solid #fff; border-radius: 8px; background: #cbd8cc; }
 .modal-heading h2 { margin: 5px 0; font-size: 21px; font-weight: 650; }
 .record-modal label { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; color: #59665d; font-size: 13px; }
 .record-modal label b { color: #b65e51; }
@@ -1419,7 +1475,8 @@ input, textarea, select {
   .form-row { gap: 8px; }
   .modal-backdrop { padding: 10px; }
   .record-modal-wrap { max-height: calc(100dvh - 24px); }
-  .record-modal-wrap .modal-heading { top: -18px; margin: -18px -18px 16px; padding: 18px 18px 12px; }
+  .record-modal-wrap .record-modal { height: calc(100dvh - 24px); }
+  .record-modal-wrap .modal-heading { margin: -18px -18px 16px; padding: 18px 18px 12px; }
   .record-modal, .notification-modal { width: 100%; max-width: 100%; max-height: calc(100dvh - 20px); padding: 18px; }
   .footer { align-items: flex-start; flex-wrap: wrap; font-size: 12px; }
   .footer span:last-child { text-align: right; }
@@ -1451,6 +1508,25 @@ input, textarea, select {
     transition-duration: .01ms !important;
   }
 }
+
+/* Consistent rounded select controls and arrow across every page. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 40px;
+  padding: 9px 38px 9px 12px !important;
+  border: 1px solid #dfe8df !important;
+  border-radius: 11px !important;
+  background-color: #fbfcfa !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235b7562' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 12px center !important;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+}
+select:hover { border-color: #b9cfbc !important; background-color: #f5f9f4 !important; }
+select:focus-visible { border-color: #7ea88a !important; box-shadow: 0 0 0 4px rgba(35,92,72,.11) !important; }
+select option { padding: 10px; background: #fff; color: #2d4035; }
 
 
 /* =========================================================

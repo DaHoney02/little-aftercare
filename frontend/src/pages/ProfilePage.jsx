@@ -1,5 +1,6 @@
 
 import { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { userApi } from '../api.js'
 import '../profile.css'
 
@@ -294,14 +295,14 @@ export default function ProfilePage({
       </section>
 
       {/* 弹窗：个人资料编辑 */}
-      {activeModal === 'profile' && (
+      {activeModal === 'profile' && createPortal((
         <div className="profile-modal-mask" onMouseDown={(e) => {
           if (e.target === e.currentTarget) closeModal()
         }}>
-          <section className="profile-modal">
+          <section className="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title" tabIndex={-1}>
             <div className="profile-modal-heading">
               <div>
-                <h3>编辑个人资料</h3>
+                <h3 id="profile-modal-title">编辑个人资料</h3>
                 <p>修改后将同步更新账户信息</p>
               </div>
               <button
@@ -372,12 +373,12 @@ export default function ProfilePage({
             </form>
           </section>
         </div>
-      )}
+      ), document.body)}
 
       {/* 弹窗：修改密码 */}
-      {activeModal === 'password' && (
+      {activeModal === 'password' && createPortal((
         <div className="profile-modal-mask">
-          <section className="profile-modal">
+          <section className="profile-modal" role="dialog" aria-modal="true" aria-labelledby="password-modal-title" tabIndex={-1}>
             {passwordChanged ? (
               // 修改成功后显示醒目的重新登录提示
               <div className="password-success">
@@ -485,7 +486,7 @@ export default function ProfilePage({
             )}
           </section>
         </div>
-      )}
+      ), document.body)}
     </section>
   )
 }

@@ -49,6 +49,12 @@ const dateTimeText = (value) => {
 const getErrorMessage = (error, fallback = '操作失败，请稍后重试。') =>
   error?.message || fallback
 
+const sortNotifications = (items) => [...items].sort((a, b) => {
+  const unreadA = a.status === 'unread' ? 0 : 1
+  const unreadB = b.status === 'unread' ? 0 : 1
+  return unreadA - unreadB || (Date.parse(b.created_at || 0) || 0) - (Date.parse(a.created_at || 0) || 0)
+})
+
 const APP_ICON_PATHS = {
   layout: 'M3 3h8v8H3z M13 3h8v5h-8z M13 10h8v11h-8z M3 13h8v8H3z',
   list: 'M9 6h12 M9 12h12 M9 18h12 M4 6h.01 M4 12h.01 M4 18h.01',
@@ -63,6 +69,8 @@ const APP_ICON_PATHS = {
   alert: 'M12 3 22 20H2L12 3z M12 9v5 M12 17h.01',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M17 17l4 4',
   refresh: 'M20 7v5h-5 M4 17v-5h5 M5.5 9A7 7 0 0 1 18 6l2 6 M4 12l2 6a7 7 0 0 0 12.5-3',
+  edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z',
+  trash: 'M3 6h18M8 6V4h8v2m3 0-1 15H6L5 6m4 4v7m6-7v7',
 }
 
 function AppIcon({ name, size = 18, className = '' }) {
@@ -113,6 +121,7 @@ function App() {
   const [deadlineTaskSourceKey, setDeadlineTaskSourceKey] = useState(null)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [detailRecord, setDetailRecord] = useState(null)
+  const [recordToDelete, setRecordToDelete] = useState(null)
   const [targetTaskId, setTargetTaskId] = useState(null)
 
   // 登录状态确认后加载数据。此处不把异步函数直接交给 useEffect。
@@ -161,15 +170,8 @@ function App() {
     ]
 
     // 2. 按创建时间倒序排列，最新通知显示在最前面
-    mergedNotifications.sort((a, b) => {
-      const timeA = new Date(a.created_at).getTime()
-      const timeB = new Date(b.created_at).getTime()
-
-      return timeB - timeA
-    })
-
     // 3. 更新通知状态
-    setNotifications(mergedNotifications)
+    setNotifications(sortNotifications(mergedNotifications))
     } catch (err) {
       setError(getErrorMessage(err, '暂时无法连接服务，请确认后端已启动。'))
     } finally {
@@ -207,14 +209,7 @@ function App() {
         ),
       ]
 
-      // 最新通知排在前面
-      merged.sort(
-        (a, b) =>
-          Date.parse(b.created_at || 0) -
-          Date.parse(a.created_at || 0),
-      )
-
-      setNotifications(merged)
+      setNotifications(sortNotifications(merged))
   }, [])
 
     // 用户保持登录时，每 60 秒刷新一次通知和工作台数据
@@ -391,7 +386,7 @@ function App() {
               return item
             })
             // 没命中就返回原引用，React 会跳过这次 re-render
-            return hit ? next : current
+            return hit ? sortNotifications(next) : current
           })
         } catch (err) {
           setError(getErrorMessage(err, '暂时无法更新提醒状态。'))
@@ -404,6 +399,7 @@ function App() {
 
 // 区分notification_type
   const openNotification = (item) => {
+      if (item.status === 'unread') markNotificationRead(item)
       setNotificationsOpen(false)
 
       if (item.notification_type === 'task') {
@@ -519,12 +515,17 @@ function App() {
   }
 
   const deleteRecord = async (record) => {
-    if (!window.confirm(`确定删除「${record.title}」吗？此操作不可撤销。`)) return
+    setRecordToDelete(record)
+  }
+
+  const confirmDeleteRecord = async () => {
+    if (!recordToDelete) return
     setBusy(true)
     setError('')
     try {
-      await aftercareApi.remove(record.id)
+      await aftercareApi.remove(recordToDelete.id)
       setNotice('记录已删除。')
+      setRecordToDelete(null)
       await loadData()
     } catch (err) {
       setError(getErrorMessage(err))
@@ -964,14 +965,15 @@ function App() {
         <footer className="footer"><span>小事后援 · 让每个售后期限都被妥善记住</span><span>为日常多留一点安心 <b>✳</b></span></footer>
       </main>
 
-      {modal && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null) }}>
+      {modal && <div className="modal-backdrop record-editor-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null) }}>
         <div className="record-modal-wrap">
         {modalAuthError && <div className="modal-auth-error" role="alert">{modalAuthError}</div>}
-        <form className="record-modal" onSubmit={saveRecord}>
-          <div className="modal-heading">
+        <form className="record-modal" role="dialog" aria-modal="true" aria-labelledby="aftercare-modal-title" onSubmit={saveRecord}>
+          <div className="modal-heading" id="aftercare-modal-title">
             <div><div className="eyebrow">AFTERCARE RECORD</div><h2>{modal.mode === 'edit' ? '编辑售后记录' : '新增售后记录'}</h2></div>
             <button type="button" className="icon-button" onClick={() => { setModal(null); setModalError(''); setModalAuthError('') }}>×</button>
           </div>
+          <div className="record-modal-body">
           {modalError && <div className="modal-form-error" role="alert">{modalError}</div>}
           <label>商品名称 <b>*</b><input aria-invalid={Boolean(modalError && !form.title.trim())} maxLength="200" value={form.title} onChange={(event) => setField('title', event.target.value)} placeholder="例如：无线耳机" /></label>
           <label>购买平台<input maxLength="100" value={form.platform} onChange={(event) => setField('platform', event.target.value)} placeholder="例如：京东、淘宝" /></label>
@@ -984,12 +986,21 @@ function App() {
             <label>保修截止日期<input type="date" value={form.warranty_deadline} onChange={(event) => setField('warranty_deadline', event.target.value)} /></label>
           </div>
           <label>备注<textarea rows="3" value={form.notes} onChange={(event) => setField('notes', event.target.value)} placeholder="订单号、凭证位置或售后沟通记录" /></label>
+          </div>
           <div className="modal-actions">
             <button type="button" className="secondary-button" onClick={() => { setModal(null); setModalError(''); setModalAuthError('') }}>取消</button>
             <button className="primary-button compact" disabled={busy}>{busy ? '保存中…' : '保存记录'}</button>
           </div>
         </form>
         </div>
+      </div>}
+
+      {recordToDelete && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setRecordToDelete(null) }}>
+        <section className="notification-modal delete-record-modal" role="dialog" aria-modal="true" aria-labelledby="delete-record-title">
+          <div className="modal-heading"><div><div className="eyebrow">REMOVE RECORD</div><h2 id="delete-record-title">删除这条记录？</h2></div></div>
+          <p>「{recordToDelete.title}」将从记录中移除，此操作无法撤销。</p>
+          <div className="modal-actions"><button type="button" className="secondary-button" disabled={busy} onClick={() => setRecordToDelete(null)}>保留记录</button><button type="button" className="danger-button" disabled={busy} onClick={confirmDeleteRecord}>{busy ? '正在删除…' : '确认删除'}</button></div>
+        </section>
       </div>}
 
       {notificationsOpen && <NotificationModal
@@ -1047,8 +1058,8 @@ function RecordCard({ record, onEdit, onDelete, onDetails }) {
     </div>
     <div className="record-actions">
       <button type="button" onClick={() => onDetails(record)}>详情</button>
-      <button type="button" onClick={() => onEdit(record)}>编辑</button>
-      <button type="button" className="delete-action" onClick={() => onDelete(record)}>删除</button>
+      <button type="button" onClick={() => onEdit(record)}><AppIcon name="edit" size={14} />编辑</button>
+      <button type="button" className="delete-action" onClick={() => onDelete(record)}><AppIcon name="trash" size={14} />删除</button>
     </div>
   </article>
 }

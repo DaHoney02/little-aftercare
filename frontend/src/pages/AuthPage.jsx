@@ -119,9 +119,13 @@ export default function AuthPage() {
               : '登录后继续管理你的商品与售后记录。'}
           </p>
 
-          <div className="auth-tabs">
+          <div className="auth-tabs" role="tablist" aria-label="账户访问方式">
             <button
               type="button"
+              role="tab"
+              aria-selected={!isRegister}
+              id="auth-login-tab"
+              aria-controls="auth-form-panel"
               className={!isRegister ? 'active' : ''}
               onClick={() => switchMode('login')}
             >
@@ -129,6 +133,10 @@ export default function AuthPage() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={isRegister}
+              id="auth-register-tab"
+              aria-controls="auth-form-panel"
               className={isRegister ? 'active' : ''}
               onClick={() => switchMode('register')}
             >
@@ -139,7 +147,7 @@ export default function AuthPage() {
           {error && <div className="auth-message error" role="alert">{error}</div>}
           {notice && <div className="auth-message success" role="status">{notice}</div>}
 
-          <form className="auth-form" onSubmit={handleSubmit}>
+          <form className="auth-form" id="auth-form-panel" role="tabpanel" aria-labelledby={isRegister ? 'auth-register-tab' : 'auth-login-tab'} onSubmit={handleSubmit}>
             <label>
               用户名
               <input

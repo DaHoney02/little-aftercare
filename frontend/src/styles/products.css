@@ -1261,6 +1261,7 @@ body:has(.products-morph-viewport) {
   /* 裁切：内容在形变过程中不溢出容器边界 */
   overflow-x: hidden;
   overflow-y: auto;
+}
 
 @keyframes mx-shell-in {
   from {

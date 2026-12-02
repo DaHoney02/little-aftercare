@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   getProductCredentials,
   uploadProductCredential,
@@ -39,6 +40,16 @@ function getFileType(contentType) {
   return '文件'
 }
 
+function CredentialActionIcon({ name }) {
+  const paths = {
+    preview: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+    download: 'M12 3v12m0 0 5-5m-5 5-5-5M4 19v2h16v-2',
+    edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z',
+    delete: 'M3 6h18M8 6V4h8v2m3 0-1 15H6L5 6m4 4v7m6-7v7',
+  }
+  return <svg className="credential-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name]} /></svg>
+}
+
 export default function ProductCredentialsPage() {
   const [credentials, setCredentials] = useState([])
   const [products, setProducts] = useState([])
@@ -77,6 +88,7 @@ export default function ProductCredentialsPage() {
   const [savingProductId, setSavingProductId] = useState(null)
 
   const [previewCredential, setPreviewCredential] = useState(null)
+  const [downloadCredential, setDownloadCredential] = useState(null)
   const [previewUrl, setPreviewUrl] = useState('')
   const [previewLoading, setPreviewLoading] = useState(false)
 
@@ -657,7 +669,7 @@ export default function ProductCredentialsPage() {
                           className="credential-link-edit"
                           onClick={() => handleStartEditProduct(credential)}
                         >
-                          编辑关联
+                          <CredentialActionIcon name="edit" /> 编辑关联
                         </button>
                       </div>
                   )}
@@ -669,21 +681,21 @@ export default function ProductCredentialsPage() {
                       type="button"
                       onClick={() => handlePreview(credential)}
                     >
-                      预览
+                      <CredentialActionIcon name="preview" /> 预览
                     </button>
                   )}
                   <button
                     type="button"
-                    onClick={() => handleDownload(credential)}
+                    onClick={() => setDownloadCredential(credential)}
                   >
-                    下载
+                    <CredentialActionIcon name="download" /> 下载
                   </button>
                   <button
                     type="button"
                     className="credential-delete-button"
                     onClick={() => setDeletingCredential(credential)}
                   >
-                    删除
+                    <CredentialActionIcon name="delete" /> 删除
                   </button>
                 </div>
               </article>
@@ -693,18 +705,22 @@ export default function ProductCredentialsPage() {
       )}
 
       {/* 上传弹窗 */}
-      {showUploadModal && (
+      {showUploadModal && createPortal((
         <div
           className="credentials-modal-backdrop"
           onClick={closeUploadModal}
         >
           <div
             className="credentials-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="credential-upload-title"
+            tabIndex={-1}
             onClick={(event) => event.stopPropagation()}
           >
             <div className="credentials-modal-heading">
               <div>
-                <h2>上传购物凭证</h2>
+                <h2 id="credential-upload-title">上传购物凭证</h2>
                 <p>支持 JPG、PNG、WEBP 和 PDF，最大 10MB</p>
               </div>
               <button
@@ -787,10 +803,10 @@ export default function ProductCredentialsPage() {
             </div>
           </div>
         </div>
-      )}
+      ), document.body)}
 
       {/* 图片/PDF 预览弹窗 */}
-      {previewCredential && (
+      {previewCredential && createPortal((
         <div
           className="credentials-modal-backdrop credentials-preview-backdrop"
           onClick={closePreview}
@@ -828,10 +844,10 @@ export default function ProductCredentialsPage() {
             </div>
           </div>
         </div>
-      )}
+      ), document.body)}
 
       {/* 删除确认弹窗 */}
-      {deletingCredential && (
+      {deletingCredential && createPortal((
         <div
           className="credentials-modal-backdrop"
           onClick={() => {
@@ -867,6 +883,19 @@ export default function ProductCredentialsPage() {
             </div>
           </div>
         </div>
+      ), document.body)}
+      {downloadCredential && createPortal(
+        <div className="credentials-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDownloadCredential(null) }}>
+          <section className="credentials-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="credential-download-title">
+            <h3 id="credential-download-title">下载这份凭证？</h3>
+            <p>文件「{downloadCredential.file_name}」将保存到设备的下载目录。</p>
+            <div className="credentials-modal-actions">
+              <button type="button" className="credentials-secondary-button" onClick={() => setDownloadCredential(null)}>取消</button>
+              <button type="button" className="credentials-primary-button" onClick={async () => { const item = downloadCredential; setDownloadCredential(null); await handleDownload(item) }}>确认下载</button>
+            </div>
+          </section>
+        </div>,
+        document.body,
       )}
     </section>
   )

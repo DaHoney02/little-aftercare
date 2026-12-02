@@ -924,9 +924,9 @@ export default function ProductsPage() {
           className="products-morph--delete"
           onBackdropClose={closeDelete}
         >
-          <div className="products-confirm-modal">
+          <div className="products-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="product-delete-title" tabIndex={-1}>
             <div className="products-confirm-icon">!</div>
-            <h3>确认删除商品？</h3>
+            <h3 id="product-delete-title">确认删除商品？</h3>
             <p>
               确定删除「{deletingProduct.name}」吗？
               删除后将无法恢复，请谨慎操作。
@@ -961,8 +961,8 @@ export default function ProductsPage() {
           expanded={modalExpanded}
           onBackdropClose={closeModal}
         >
-          <div className="products-modal">
-            <div className="products-modal-heading">
+          <div className="products-modal" role="dialog" aria-modal="true" aria-labelledby="product-modal-title" tabIndex={-1}>
+            <div className="products-modal-heading" id="product-modal-title">
               <div>
                 <div className="eyebrow">PRODUCT INFORMATION</div>
                 <h3>{modalType === 'create' ? '新增商品' : '编辑商品'}</h3>
@@ -1117,9 +1117,9 @@ export default function ProductsPage() {
           className="products-morph--detail"
           onBackdropClose={closeDetail}
         >
-          <div className="products-modal products-detail-modal">
+          <div className="products-modal products-detail-modal" role="dialog" aria-modal="true" aria-labelledby="product-detail-title" tabIndex={-1}>
             {/* 弹窗标题 */}
-            <div className="products-modal-heading">
+            <div className="products-modal-heading" id="product-detail-title">
               <div>
                 <div className="eyebrow">PRODUCT DETAILS</div>
                 <h3>{detailProduct.name}</h3>
