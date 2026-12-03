@@ -19,17 +19,19 @@ function AssistantDrawer({ open, onClose }) {
     sendMessage,
     resetChat,
   } = useAssistantChat()
-
-  if (!open) return null
-
   const messagesEndRef = useRef(null)
 
   useEffect(() => {
+    if (!open) return
       messagesEndRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'end',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'auto'
+        : 'smooth',
+      block: 'end',
       })
-  }, [messages, loading, error])
+  }, [open, messages, loading, error])
+
+  if (!open) return null
 
   /**
    * 发送消息。

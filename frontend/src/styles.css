@@ -1071,6 +1071,7 @@ input, textarea, select {
  .record-modal-wrap {
   display: block;
   width: min(560px, 100%);
+  height: min(720px, calc(100dvh - 48px));
   max-height: calc(100dvh - 48px);
   min-height: 0;
   overflow: hidden;
@@ -1080,7 +1081,7 @@ input, textarea, select {
   flex-direction: column;
   width: 100%;
   min-height: 0;
-  height: min(720px, calc(100dvh - 48px));
+  height: 100%;
   max-height: 100%;
   overflow-x: hidden;
   overflow: hidden;
@@ -1474,8 +1475,8 @@ input, textarea, select {
   .account-card { padding: 17px; }
   .form-row { gap: 8px; }
   .modal-backdrop { padding: 10px; }
-  .record-modal-wrap { max-height: calc(100dvh - 24px); }
-  .record-modal-wrap .record-modal { height: calc(100dvh - 24px); }
+  .record-modal-wrap { height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); }
+  .record-modal-wrap .record-modal { height: 100%; }
   .record-modal-wrap .modal-heading { margin: -18px -18px 16px; padding: 18px 18px 12px; }
   .record-modal, .notification-modal { width: 100%; max-width: 100%; max-height: calc(100dvh - 20px); padding: 18px; }
   .footer { align-items: flex-start; flex-wrap: wrap; font-size: 12px; }

@@ -1,5 +1,6 @@
 #创建模型节点、工具节点、条件路由并编排Graph
-from langchain_core.messages import SystemMessage
+import logging
+
 from langchain_openai import ChatOpenAI
 from langgraph.graph import StateGraph,START, END
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -8,6 +9,13 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.graphs.query_state import QueryState
 from app.tools.registry import build_query_tools
+from langchain_core.messages import AIMessage, SystemMessage
+
+logger = logging.getLogger(__name__)
+
+# 一次查询最多允许模型发起 3 轮工具调用。
+# 每一轮可以同时调用多个工具。
+MAX_TOOL_CALL_ROUNDS = 3
 
 #系统提示词
 QUERY_SYSTEM_PROMPT="""
@@ -58,7 +66,26 @@ def build_query_graph(db:Session,user_id:int,llm=None):
             SystemMessage(content=QUERY_SYSTEM_PROMPT),
             *state["messages"]
         ]
+
+        tool_call_rounds=sum(
+            1 for message in state["messages"]
+            if isinstance(message,AIMessage)
+            and message.tool_calls
+        )
+        if tool_call_rounds >= MAX_TOOL_CALL_ROUNDS:
+            logger.warning(
+                "查询Agent达到工具调用上限：user_id=%s,rounds=%s",
+                user_id,tool_call_rounds
+            )
+            return {
+                "messages":[AIMessage(content="本次查询涉及信息较多,""已达到查询步骤上限")]
+            }
+
         response=model_with_tools.invoke(messages)
+        if response.tool_calls:
+            logger.info("查询Agent发起工具调用：user_id=%s,round=%s,tools=%s",user_id,tool_call_rounds+1,[item["name"] for item in response.tool_calls])
+        else:
+            logger.info("查询Agent生成最终回答：user_id=%s",user_id)
         return {"messages":[response]}
 
     #4.创建工作流

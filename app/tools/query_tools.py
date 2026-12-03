@@ -1,6 +1,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from langchain_core.tools import StructuredTool
 from sqlalchemy.orm import Session
@@ -30,6 +31,84 @@ db 和 user_id 由服务端注入，不允许大模型自行传递。
 """
 
 # ============================================================
+# 公共分页结果处理
+# ============================================================
+
+# 与 query.py 中的 Schema 保持一致。
+MAX_QUERY_PAGE = 1000
+MAX_QUERY_PAGE_SIZE = 20
+
+
+def _build_paginated_result(
+    items: list[dict],
+    total: int,
+    page: int,
+    page_size: int,
+) -> dict[str, Any]:
+    """
+    统一构造三个查询工具的分页结果。
+
+    参数：
+    items：当前页查询到的数据
+    total：符合筛选条件的全部记录数量
+    page：当前请求页码
+    page_size：每页记录数量
+
+    返回：
+    统一的分页结果字典。
+
+    设计目的：
+    1. 避免商品、售后、任务重复编写分页计算逻辑。
+    2. 明确区分没有匹配记录和页码超出范围。
+    3. 让 Agent 获得足够的分页上下文，减少错误回答。
+    """
+
+    # 防御性校验：
+    # 正常情况下，这些参数已经由 Pydantic Schema 校验。
+    # 这里再检查一次，避免内部调用绕过 Schema。
+    if not 1 <= page <= MAX_QUERY_PAGE:
+        raise ValueError("查询页码超出允许范围")
+
+    if not 1 <= page_size <= MAX_QUERY_PAGE_SIZE:
+        raise ValueError("每页查询数量超出允许范围")
+
+    # Repository 正常情况下会返回非负整数。
+    # 这里仍然进行一次类型转换和边界保护。
+    total = max(int(total or 0), 0)
+
+    # 向上取整计算总页数。
+    # 例如：21 条记录，每页 10 条，总页数为 3。
+    total_pages = (
+        total + page_size - 1
+    ) // page_size
+
+    # 区分三种情况：
+    # success：请求页码有效，且有数据。
+    # empty：筛选条件下完全没有记录。
+    # page_out_of_range：存在记录，但请求页码超过总页数。
+    if total == 0:
+        result_status = "empty"
+    elif page > total_pages:
+        result_status = "page_out_of_range"
+    else:
+        result_status = "success"
+
+    return {
+        "result_status": result_status,
+        "items": items,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "has_previous": page > 1 and total_pages > 0,
+        "has_next": page < total_pages,
+        "is_empty": len(items) == 0,
+        "is_out_of_range": (
+            total > 0 and page > total_pages
+        ),
+    }
+
+# ============================================================
 # 一、商品查询工具
 # ============================================================
 
@@ -48,7 +127,6 @@ def _query_products(
     接收经过校验的查询参数，
     注入用户身份和数据库 Session，调用 Repository。
     """
-
     products, total = list_products(
         db=db,
         user_id=user_id,
@@ -82,13 +160,12 @@ def _query_products(
         for product in products
     ]
 
-    return {
-        "items": items,
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-        "total_pages": (total + page_size - 1) // page_size,
-    }
+    return _build_paginated_result(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+)
 
 
 def build_query_products_tool(
@@ -100,9 +177,6 @@ def build_query_products_tool(
 
     使用内部普通函数包装原始查询函数，
     通过闭包绑定 db 和 user_id。
-
-    这样 LangGraph 可以正常解析工具函数的类型注解，
-    避免 functools.partial 引起的 get_type_hints 异常。
     """
 
     def query_products(
@@ -132,7 +206,6 @@ def build_query_products_tool(
         ),
         args_schema=ProductQueryArgs,
     )
-
 
 # ============================================================
 # 二、售后记录查询工具
@@ -184,7 +257,6 @@ def _query_aftercare_records(
     查询当前登录用户的售后记录。
     """
 
-    # Repository 使用 limit + offset，
     # 因此在工具层计算分页偏移量。
     offset = (page - 1) * page_size
 
@@ -201,16 +273,19 @@ def _query_aftercare_records(
         offset=offset,
     )
 
-    return {
-        "items": [
-            _serialize_aftercare(record)
-            for record in items
-        ],
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-        "total_pages": (total + page_size - 1) // page_size,
-    }
+    # 将 ORM 对象统一转换为普通字典。
+    serialized_items = [
+        _serialize_aftercare(record)
+        for record in items
+    ]
+
+    # 使用公共函数构造统一分页结果。
+    return _build_paginated_result(
+        items=serialized_items,
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 
 def build_query_aftercare_tool(
@@ -297,7 +372,6 @@ def _serialize_task(task) -> dict:
         "created_at": serialize_value(task.created_at),
     }
 
-
 def _query_tasks(
     *,
     db: Session,
@@ -312,7 +386,6 @@ def _query_tasks(
     """
     查询当前登录用户的任务。
     """
-
     repository = TaskRepository(db)
 
     items, total = repository.list_tasks(
@@ -325,17 +398,18 @@ def _query_tasks(
         priority=priority,
     )
 
-    return {
-        "items": [
-            _serialize_task(task)
-            for task in items
-        ],
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-        "total_pages": (total + page_size - 1) // page_size,
-    }
+    # 将任务 ORM 对象转换为普通字典。
+    serialized_items = [
+        _serialize_task(task)
+        for task in items
+    ]
 
+    return _build_paginated_result(
+        items=serialized_items,
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 def build_query_tasks_tool(
     db: Session,

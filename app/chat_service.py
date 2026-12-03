@@ -1,6 +1,7 @@
 import logging
 import re
 from typing import Iterator
+from uuid import uuid4
 
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from sqlalchemy.orm import Session
@@ -21,6 +22,7 @@ from app.db.aftercare.pending_aftercare_repository import (
     delete_pending,
     save_pending
 )
+from langgraph.errors import GraphRecursionError
 from app.graphs.query_graph import build_query_graph
 from app.llm_client import LLMClient
 from app.schemas.aftercare import AftercareCreate, AftercareUpdate
@@ -863,7 +865,6 @@ class ChatService:
         """通过 LangGraph 查询当前登录用户的业务数据。
         未使用checkpointer历史持久化，因有会话里会话管理机制
         """
-
         if self.db is None:
             raise RuntimeError("数据库连接不可用")
 
@@ -893,28 +894,81 @@ class ChatService:
         if not graph_messages:
             raise ValueError("查询消息不能为空")
 
-        # 按当前用户构建专属查询工具，避免跨用户共享身份上下文
-        graph = build_query_graph(
-            db=self.db,
-            user_id=user_id,
+
+        # 为本次查询生成追踪 ID。
+        # 用于关联 Agent 调用、工具调用和异常日志。
+        trace_id = uuid4().hex[:12]
+
+        logger.info(
+            "开始执行业务查询：trace_id=%s, user_id=%s, thread_id=%s",
+            trace_id,
+            user_id,
+            thread_id,
         )
 
-        result = graph.invoke(
-            {"messages": graph_messages},
-            config={
-                "configurable": {
-                    "thread_id": thread_id,
+        try:
+            # 按当前用户构建专属查询工具。
+            graph = build_query_graph(
+                db=self.db,
+                user_id=user_id,
+            )
+
+            # 执行 LangGraph 工作流。
+            result = graph.invoke(
+                {"messages": graph_messages},
+                config={
+                    "configurable": {
+                        "thread_id": thread_id,
+                    },
+                    # 整个图的最大执行步数。
+                    # 这是工作流级别的兜底限制。
+                    "recursion_limit": 12,
                 },
-                "recursion_limit":10,  #限制节点执行步数
-            },
-        )
+            )
 
-        # 从后向前寻找最后一条有效的 AI 文本消息
-        for msg in reversed(result["messages"]):
-            if isinstance(msg, AIMessage):
-                text = msg.content
+            # 从后向前寻找最后一条有效的 AI 文本消息。
+            for msg in reversed(result["messages"]):
+                if isinstance(msg, AIMessage):
+                    answer = msg.content
 
-                if isinstance(text, str) and text.strip():
-                    return text.strip()
+                    if isinstance(answer, str) and answer.strip():
+                        logger.info(
+                            "业务查询完成：trace_id=%s, user_id=%s",
+                            trace_id,
+                            user_id,
+                        )
+                        return answer.strip()
 
-        raise RuntimeError("业务查询未生成有效回答")
+            # 图正常结束，但没有生成有效回答。
+            logger.warning(
+                "业务查询未生成有效回答：trace_id=%s, user_id=%s",
+                trace_id,
+                user_id,
+            )
+
+            return "查询已执行，但暂时没有生成有效回答，请调整问题后重试。"
+
+        except GraphRecursionError:
+            # 整个工作流执行步数超过上限。
+            logger.warning(
+                "业务查询超过工作流执行上限：trace_id=%s, user_id=%s",
+                trace_id,
+                user_id,
+                exc_info=True,
+            )
+
+            return "本次查询步骤过多，暂时无法完成。请缩小查询范围后重试。"
+
+        except Exception:
+            # 记录完整异常堆栈，方便开发阶段定位问题。
+            # 不向用户暴露数据库、模型服务等内部异常细节。
+            logger.exception(
+                "业务查询执行失败：trace_id=%s, user_id=%s",
+                trace_id,
+                user_id,
+            )
+
+            return (
+                f"查询暂时遇到问题，请稍后重试。"
+                f"问题追踪编号：{trace_id}"
+            )

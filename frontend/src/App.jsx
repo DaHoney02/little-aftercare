@@ -967,13 +967,13 @@ function App() {
 
       {modal && <div className="modal-backdrop record-editor-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null) }}>
         <div className="record-modal-wrap">
-        {modalAuthError && <div className="modal-auth-error" role="alert">{modalAuthError}</div>}
         <form className="record-modal" role="dialog" aria-modal="true" aria-labelledby="aftercare-modal-title" onSubmit={saveRecord}>
           <div className="modal-heading" id="aftercare-modal-title">
             <div><div className="eyebrow">AFTERCARE RECORD</div><h2>{modal.mode === 'edit' ? '编辑售后记录' : '新增售后记录'}</h2></div>
             <button type="button" className="icon-button" onClick={() => { setModal(null); setModalError(''); setModalAuthError('') }}>×</button>
           </div>
           <div className="record-modal-body">
+          {modalAuthError && <div className="modal-auth-error" role="alert">{modalAuthError}</div>}
           {modalError && <div className="modal-form-error" role="alert">{modalError}</div>}
           <label>商品名称 <b>*</b><input aria-invalid={Boolean(modalError && !form.title.trim())} maxLength="200" value={form.title} onChange={(event) => setField('title', event.target.value)} placeholder="例如：无线耳机" /></label>
           <label>购买平台<input maxLength="100" value={form.platform} onChange={(event) => setField('platform', event.target.value)} placeholder="例如：京东、淘宝" /></label>
