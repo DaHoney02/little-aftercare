@@ -212,7 +212,7 @@ def test_chat_history_is_scoped_to_session_owner(db_session):
 
 def test_chat_history_is_scoped_to_user(db_session):
     """相同 session_id 下，不同用户只能读取自己的消息。"""
-    db,engine=db_session
+    db,user_id=db_session
     # 1. 创建两个测试用户
     user_a = User(
         username="isolation_user_a",
@@ -269,3 +269,178 @@ def test_chat_history_is_scoped_to_user(db_session):
 
     assert len(history_b) == 1
     assert history_b[0].content == "数据库用户 B 的私有消息"
+
+def test_stream_close_early_does_not_save_messages(db_session):
+    """流式生成中途关闭：不保存不完整的对话。"""
+    db, user_id = db_session
+
+    service = ChatService(db=db)
+    fake_llm = FakeLLMClient()
+    service.llm_client = fake_llm
+
+    # 跳过售后意图识别，只测试普通聊天流式路径。
+    service._handle_aftercare_intent = lambda **kwargs: None
+
+    stream = service.chat_stream(
+        messages=[
+            Message(role="user", content="测试提前关闭")
+        ],
+        user_id=user_id,
+        session_id="stream_close_test",
+    )
+
+    # 只消费第一个分片，然后主动关闭生成器。
+    first_chunk = next(stream)
+    assert first_chunk == "你正在学习 "
+
+    stream.close()
+
+    history = list_chat_messages(
+        db,
+        "stream_close_test",
+        user_id=user_id,
+    )
+
+    # 不应保存用户消息，也不应保存不完整的 AI 回答。
+    assert history == []
+
+
+def test_stream_model_error_does_not_save_messages(db_session):
+    """模型生成异常：不保存不完整的对话。"""
+    db, user_id = db_session
+
+    class ErrorStreamLLM:
+        def chat_stream(self, messages):
+            yield "已经生成的部分内容"
+            raise RuntimeError("模拟模型服务异常")
+
+    service = ChatService(db=db)
+    service.llm_client = ErrorStreamLLM()
+    service._handle_aftercare_intent = lambda **kwargs: None
+
+    stream = service.chat_stream(
+        messages=[
+            Message(role="user", content="测试模型异常")
+        ],
+        user_id=user_id,
+        session_id="stream_error_test",
+    )
+
+    # 消费流时应收到模型异常。
+    with pytest.raises(RuntimeError, match="模拟模型服务异常"):
+        list(stream)
+
+    history = list_chat_messages(
+        db,
+        "stream_error_test",
+        user_id=user_id,
+    )
+
+    assert history == []
+
+def test_business_stream_close_early_does_not_save_messages(db_session):
+    """业务回答流式输出中途关闭，不保存本轮消息。"""
+    db, user_id = db_session
+
+    service = ChatService(db=db)
+    service._handle_aftercare_intent = (
+        lambda **kwargs: "这是 LangGraph 返回的业务查询结果"
+    )
+
+    stream = service.chat_stream(
+        messages=[
+            Message(role="user", content="查询我的售后记录")
+        ],
+        user_id=user_id,
+        session_id="business_stream_close",
+    )
+
+    # 业务分支只 yield 一次完整回答。
+    chunk = next(stream)
+    assert chunk == "这是 LangGraph 返回的业务查询结果"
+
+    # 在生成器执行保存代码之前关闭。
+    stream.close()
+
+    history = list_chat_messages(
+        db,
+        "business_stream_close",
+        user_id=user_id,
+    )
+
+    assert history == []
+
+def test_business_stream_close_early_does_not_save_messages(db_session):
+    """业务回答流式输出中途关闭，不保存本轮消息。"""
+    db, user_id = db_session
+
+    service = ChatService(db=db)
+    service._handle_aftercare_intent = (
+        lambda **kwargs: "这是 LangGraph 返回的业务查询结果"
+    )
+
+    stream = service.chat_stream(
+        messages=[
+            Message(role="user", content="查询我的售后记录")
+        ],
+        user_id=user_id,
+        session_id="business_stream_close",
+    )
+
+    # 业务分支只 yield 一次完整回答。
+    chunk = next(stream)
+    assert chunk == "这是 LangGraph 返回的业务查询结果"
+
+    # 在生成器执行保存代码之前关闭。
+    stream.close()
+
+    history = list_chat_messages(
+        db,
+        "business_stream_close",
+        user_id=user_id,
+    )
+
+    assert history == []
+
+def test_create_messages_rolls_back_on_commit_error(
+    db_session,
+    monkeypatch,
+):
+    """批量保存提交失败时，回滚整个事务。"""
+    db, user_id = db_session
+
+    original_rollback = db.rollback
+    rollback_called = False
+
+    def failed_commit():
+        raise RuntimeError("模拟数据库提交失败")
+
+    def tracked_rollback():
+        nonlocal rollback_called
+        rollback_called = True
+        original_rollback()
+
+    monkeypatch.setattr(db, "commit", failed_commit)
+    monkeypatch.setattr(db, "rollback", tracked_rollback)
+
+    with pytest.raises(RuntimeError, match="模拟数据库提交失败"):
+        create_messages(
+            db=db,
+            session_id="commit_error_test",
+            user_id=user_id,
+            messages=[
+                Message(role="user", content="测试用户消息"),
+                Message(role="assistant", content="测试 AI 回答"),
+            ],
+        )
+
+    assert rollback_called is True
+
+    # 回滚后不应留下任何一条本轮消息。
+    history = list_chat_messages(
+        db,
+        "commit_error_test",
+        user_id=user_id,
+    )
+
+    assert history == []

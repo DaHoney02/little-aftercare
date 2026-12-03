@@ -93,7 +93,7 @@ def build_query_graph(db:Session,user_id:int,llm=None):
 
     #5.注册节点
     graph_builder.add_node("agent",agent_node)
-    graph_builder.add_node("tools",ToolNode(tools))
+    graph_builder.add_node("tools",ToolNode(tools,handle_tool_errors=(Exception,)))
 
     #6.设置入口
     graph_builder.add_edge(START,"agent")
