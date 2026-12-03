@@ -80,12 +80,9 @@ export function useAssistantChat() {
           sessionId,
         )
 
-        // 将历史消息和当前消息一起发送。
+        // 历史记录由后端按 session_id 和当前用户读取；客户端只提交本轮输入。
         const response = await chatApi.send(
-          nextMessages.map((item) => ({
-            role: item.role,
-            content: item.content,
-          })),
+          [{ role: userMessage.role, content: userMessage.content }],
           sessionId,
         )
 

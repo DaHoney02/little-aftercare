@@ -83,7 +83,7 @@ class ChatService:
                 )
             else:
                 # 保留内存存储行为
-                history=session_store.get_messages(session_id)
+                history=session_store.get_messages(session_id,user_id)
             # 将历史消息与本轮消息合并，再历史裁剪
             full_messages=session_store.trim_messages(
                 history+messages
@@ -124,7 +124,7 @@ class ChatService:
         # 6.保存本轮对话
         if session_id:
             # 将本轮用户消息与ai回答合并成一个列表
-            turn_messages = messages + [
+            turn_messages = [user_messages[-1]] + [
                 Message(
                     role="assistant",
                     content=answer
@@ -142,6 +142,7 @@ class ChatService:
                 # 内存模式：
                 session_store.save_messages(
                     session_id,
+                    user_id,
                     full_messages+[
                         Message(
                             role="assistant",
@@ -235,7 +236,7 @@ class ChatService:
 
             # 保存本轮对话
             if session_id:
-                turn_messages = messages + [
+                turn_messages = [user_messages[-1]] + [
                     Message(
                         role="assistant",
                         content=answer,
@@ -252,6 +253,7 @@ class ChatService:
                 else:
                     session_store.save_messages(
                         session_id,
+                        user_id,
                         full_messages + [
                             Message(
                                 role="assistant",
@@ -284,7 +286,7 @@ class ChatService:
             answer = "".join(answer_parts).strip()
 
             if answer:
-                turn_messages = messages + [
+                turn_messages = [user_messages[-1]] + [
                     Message(
                         role="assistant",
                         content=answer,
@@ -300,6 +302,7 @@ class ChatService:
                 else:
                     session_store.save_messages(
                         session_id,
+                        user_id,
                         full_messages + [
                             Message(
                                 role="assistant",

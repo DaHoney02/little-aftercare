@@ -8,10 +8,13 @@ from app.schemas.schemas import Message
 def create_message(
     db: Session,
     session_id: str,
+    user_id:int,
     role: str,
     content: str,
 ) -> MessageRecord:
+    """创建消息，并绑定所属用户"""
     message = MessageRecord(
+        user_id=user_id,
         session_id=session_id,
         role=role,
         content=content,
@@ -60,13 +63,16 @@ def get_message(
 def list_messages(
         db:Session,
         session_id:str,
+        user_id:int,
 )->list[MessageRecord]:
-    """按会话查询消息，按创建时间和ID排序"""
+    """按会话查询消息；提供 user_id 时同时限制会话归属。"""
     statement=(
         select(MessageRecord)
-        .where(MessageRecord.session_id==session_id)
+        .where(MessageRecord.session_id==session_id,MessageRecord.user_id==user_id)
         .order_by(MessageRecord.created_at,MessageRecord.id)
     )
+    if user_id is not None:
+        statement = statement.where(MessageRecord.user_id == user_id)
     # db.scalars(statement).all()---获取查询结果
     return list(db.scalars(statement).all())
 
@@ -101,20 +107,36 @@ def delete_message(
 
 
 def list_chat_messages(
-        db:Session,
-        session_id:str,
-        user_id:int
-)->list[Message]:
-    """读取数据库历史记录，转换为聊天模型需要的消息格式"""
-    statement=(
-        select(MessageRecord)
-        .where(MessageRecord.session_id == session_id)
-        .order_by(MessageRecord.created_at,MessageRecord.id)
+    db: Session,
+    session_id: str,
+    user_id: int,
+) -> list[Message]:
+    """
+    读取当前用户指定会话的聊天历史。
 
+    必须同时校验 session_id 和 user_id，
+    防止不同用户通过相同 session_id 读取彼此的消息。
+    """
+
+    statement = (
+        select(MessageRecord)
+        .where(
+            MessageRecord.session_id == session_id,
+            MessageRecord.user_id == user_id,
+        )
+        .order_by(
+            MessageRecord.created_at,
+            MessageRecord.id,
+        )
     )
-    records=db.scalars(statement).all()
+
+    records = db.scalars(statement).all()
+
     return [
-        Message(role=record.role,content=record.content)
+        Message(
+            role=record.role,
+            content=record.content,
+        )
         for record in records
     ]
 

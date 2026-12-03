@@ -4,11 +4,11 @@ import pytest
 from sqlalchemy import create_engine, UniqueConstraint, String
 from sqlalchemy.orm import sessionmaker, DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.pool import StaticPool
+from app.db.models import User
 
 from app.db.database import Base
 from app.db.messages.message_repository import create_messages, list_messages
 from app.schemas.schemas import Message
-
 
 def make_test_db():
     """创建独立的内存 SQLite 数据库，测试结束后不污染正式数据。"""
@@ -24,12 +24,21 @@ def make_test_db():
         autoflush=False,
         autocommit=False,
     )
-    return engine, TestSession()
+    db=TestSession()
+    # MessageRecord.user_id 是非空外键，因此先创建用户
+    user = User(
+        username="test_user",
+        password_hash="test_hash",
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return engine, db,user.id
 
 
 def test_create_messages_saves_a_whole_turn():
     """一轮对话的用户消息和 AI 回答都应该保存。"""
-    engine, db = make_test_db()
+    engine, db, user_id = make_test_db()
 
     try:
         messages = [
@@ -40,16 +49,22 @@ def test_create_messages_saves_a_whole_turn():
         create_messages(
             db=db,
             session_id="test-session",
+            user_id=user_id,
             messages=messages,
         )
 
-        saved = list_messages(db, "test-session")
+        saved = list_messages(
+            db=db,
+            session_id="test-session",
+            user_id=user_id,
+        )
 
         assert len(saved) == 2
         assert saved[0].role == "user"
         assert saved[0].content == "你好"
         assert saved[1].role == "assistant"
         assert saved[1].content == "你好！有什么可以帮你？"
+
     finally:
         db.close()
         engine.dispose()
@@ -57,20 +72,25 @@ def test_create_messages_saves_a_whole_turn():
 
 def test_create_messages_with_empty_list_does_nothing():
     """空列表不应产生数据库记录，也不应报错。"""
-    engine, db = make_test_db()
+    engine, db, user_id = make_test_db()
 
     try:
         create_messages(
             db=db,
             session_id="test-session",
+            user_id=user_id,
             messages=[],
         )
 
-        assert list_messages(db, "test-session") == []
+        assert list_messages(
+            db=db,
+            session_id="test-session",
+            user_id=user_id,
+        ) == []
+
     finally:
         db.close()
         engine.dispose()
-
 
 """事务回滚机制"""
 
@@ -126,10 +146,9 @@ def test_create_messages_rolls_back_on_database_error():
 
 def test_create_messages_rolls_back_when_commit_fails(monkeypatch):
     """模拟提交失败，验证 create_messages 会回滚整批消息。"""
-    engine, db = make_test_db()
+    engine, db, user_id = make_test_db()
 
     try:
-        # 模拟数据库提交失败；rollback() 仍然使用真实的 SQLAlchemy 方法。
         def fail_commit():
             raise RuntimeError("模拟数据库提交失败")
 
@@ -144,12 +163,18 @@ def test_create_messages_rolls_back_when_commit_fails(monkeypatch):
             create_messages(
                 db=db,
                 session_id="rollback-session",
+                user_id=user_id,
                 messages=messages,
             )
 
-        # 如果 create_messages 正确回滚，这个会话不应留下任何消息。
-        saved = list_messages(db, "rollback-session")
+        saved = list_messages(
+            db=db,
+            session_id="rollback-session",
+            user_id=user_id,
+        )
+
         assert saved == []
+
     finally:
         db.close()
         engine.dispose()

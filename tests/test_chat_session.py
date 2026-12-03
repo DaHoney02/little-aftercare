@@ -3,6 +3,8 @@ from app.chat_service import ChatService
 from app.schemas.schemas import Message
 from app.seession_store import session_store, MAX_HISTORY_MESSAGES
 
+TEST_USER_ID = 1
+TEST_OTHER_USER_ID = 2
 
 class FakeLLMClient:
     """模拟模型调用，记录每次收到的消息"""
@@ -16,7 +18,7 @@ class FakeLLMClient:
 
 def test_chat_remember_previous_turn(monkeypatch):
     session_id="test_session_history"
-    session_store.save_messages(session_id,[])
+    session_store.save_messages(session_id, TEST_USER_ID, [])
 
     service=ChatService()
     fake_llm=FakeLLMClient()
@@ -25,7 +27,8 @@ def test_chat_remember_previous_turn(monkeypatch):
     # 第一轮对话
     answer1=service.chat(
         [Message(role="user",content="我叫小明")],
-        session_id=session_id
+        session_id=session_id,
+        user_id=TEST_USER_ID
     )
     assert answer1=="模拟回答1"
 
@@ -33,6 +36,7 @@ def test_chat_remember_previous_turn(monkeypatch):
     answer2 = service.chat(
         [Message(role="user", content="我叫什么？")],
         session_id=session_id,
+        user_id=TEST_USER_ID
     )
     assert answer2 == "模拟回答2"
 
@@ -48,8 +52,8 @@ def test_chat_remember_previous_turn(monkeypatch):
 def test_different_sessions_are_isolated(monkeypatch):
     session_a = "test-isolation-a"
     session_b = "test-isolation-b"
-    session_store.save_messages(session_a, [])
-    session_store.save_messages(session_b, [])
+    session_store.save_messages(session_a,TEST_USER_ID, [])
+    session_store.save_messages(session_b,TEST_USER_ID, [])
 
     service = ChatService()
     fake_llm = FakeLLMClient()
@@ -58,10 +62,12 @@ def test_different_sessions_are_isolated(monkeypatch):
     service.chat(
         [Message(role="user", content="A 的私有消息")],
         session_id=session_a,
+        user_id=TEST_USER_ID
     )
     service.chat(
         [Message(role="user", content="B 的私有消息")],
         session_id=session_b,
+        user_id=TEST_USER_ID
     )
 
     # B 的模型请求不能包含 A 的消息
@@ -81,9 +87,9 @@ def test_session_history_is_limited():
         for i in range(MAX_HISTORY_MESSAGES + 5)
     ]
 
-    session_store.save_messages(session_id, messages)
+    session_store.save_messages(session_id,TEST_USER_ID, messages)
 
-    saved = session_store.get_messages(session_id)
+    saved = session_store.get_messages(session_id,TEST_USER_ID)
 
     assert len(saved) == MAX_HISTORY_MESSAGES
     assert saved[0].content == "消息5"
@@ -97,8 +103,8 @@ def test_trim_messages_preserves_system_prompt():
         Message(role="user",content=f"问题{i}")
         for i in range(MAX_HISTORY_MESSAGES+5)
     ]
-    session_store.save_messages(session_id,messages)
-    saved=session_store.get_messages(session_id)
+    session_store.save_messages(session_id,TEST_USER_ID,messages)
+    saved=session_store.get_messages(session_id,TEST_USER_ID)
 
     assert saved[0].role=="system"
     assert saved[0].content=="你是一个专业的ai助手"
@@ -120,7 +126,7 @@ def test_trim_messages_does_not_start_with_assistant():
 
 def test_chat_stream_remembers_previous_turn(monkeypatch):
     session_id = "test-stream-session"
-    session_store.save_messages(session_id, [])
+    session_store.save_messages(session_id,TEST_USER_ID, [])
 
     service = ChatService()
 
@@ -141,6 +147,7 @@ def test_chat_stream_remembers_previous_turn(monkeypatch):
         service.chat_stream(
             [Message(role="user", content="记住关键词：蓝鲸")],
             session_id=session_id,
+            user_id=TEST_USER_ID
         )
     )
     assert "".join(chunks1) == "模拟流式回答"
@@ -150,6 +157,7 @@ def test_chat_stream_remembers_previous_turn(monkeypatch):
         service.chat_stream(
             [Message(role="user", content="关键词是什么？")],
             session_id=session_id,
+            user_id=TEST_USER_ID
         )
     )
     assert "".join(chunks2) == "模拟流式回答"
@@ -166,7 +174,7 @@ def test_chat_stream_remembers_previous_turn(monkeypatch):
 def test_chat_stream_close_does_not_save_incomplete_answer(monkeypatch):
     """提前关闭流式生成器时，应关闭底层流且不保存不完整回答"""
     session_id = "test-stream-cancel"
-    session_store.save_messages(session_id, [])
+    session_store.save_messages(session_id,TEST_USER_ID, [])
 
     service = ChatService()
 
@@ -191,9 +199,9 @@ def test_chat_stream_close_does_not_save_incomplete_answer(monkeypatch):
     save_calls = []
     original_save = session_store.save_messages
 
-    def track_save(sid, messages):
-        save_calls.append((sid, list(messages)))
-        original_save(sid, messages)
+    def track_save(sid, user_id,messages):
+        save_calls.append((sid, user_id,list(messages)))
+        original_save(sid, user_id,messages)
 
     monkeypatch.setattr(
         session_store,
@@ -205,6 +213,7 @@ def test_chat_stream_close_does_not_save_incomplete_answer(monkeypatch):
     stream = service.chat_stream(
         [Message(role="user", content="测试中途关闭")],
         session_id=session_id,
+        user_id=TEST_USER_ID
     )
 
     first_chunk = next(stream)
@@ -220,7 +229,7 @@ def test_chat_stream_close_does_not_save_incomplete_answer(monkeypatch):
     assert save_calls == []
 
     # 断言 3：会话历史仍然为空
-    assert session_store.get_messages(session_id) == []
+    assert session_store.get_messages(session_id,TEST_USER_ID) == []
 
 def test_trim_message_preserves_complete_recent_turns():
     """历史裁剪后保留最近的完整问答轮次"""
@@ -247,3 +256,50 @@ def test_trim_message_preserves_complete_recent_turns():
     for i in range(0,len(trimmed),2):
         assert trimmed[i].role=="user"
         assert trimmed[i+1].role=="assistant"
+
+def test_different_users_with_same_session_id_are_isolated():
+    """不同用户使用相同 session_id 时，聊天历史必须相互隔离。"""
+
+    session_id = "shared-session-test"
+
+    # 用户 A 的聊天记录
+    user_a_messages = [
+        Message(role="user", content="这是用户 A 的私有消息"),
+    ]
+
+    # 用户 B 的聊天记录
+    user_b_messages = [
+        Message(role="user", content="这是用户 B 的私有消息"),
+    ]
+
+    # 分别保存
+    session_store.save_messages(
+        session_id,
+        TEST_USER_ID,
+        user_a_messages,
+    )
+
+    session_store.save_messages(
+        session_id,
+        TEST_OTHER_USER_ID,
+        user_b_messages,
+    )
+
+    # 分别读取
+    history_a = session_store.get_messages(
+        session_id,
+        TEST_USER_ID,
+    )
+
+    history_b = session_store.get_messages(
+        session_id,
+        TEST_OTHER_USER_ID,
+    )
+
+    # 验证用户 A 只能读取自己的消息
+    assert len(history_a) == 1
+    assert history_a[0].content == "这是用户 A 的私有消息"
+
+    # 验证用户 B 只能读取自己的消息
+    assert len(history_b) == 1
+    assert history_b[0].content == "这是用户 B 的私有消息"
