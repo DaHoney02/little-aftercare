@@ -7,7 +7,13 @@ def build_aftercare_plan_graph(service, llm=None):
     """编排事实收集、规则评估、结构化建议三个确定步骤。"""
 
     def collect_facts(state: PlanState):
-        return {"facts": service.collect_facts(state["user_id"], state["user_text"])}
+        return {
+            "facts": service.collect_facts(
+                state["user_id"],
+                state["user_text"],
+                state.get("product_id")
+            )
+        }
 
     def generate_plan(state: PlanState):
         plan = service.compose_plan(state["facts"], state["user_text"], llm=llm)

@@ -73,7 +73,9 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (credentials) => {
     const result = await authApi.login(credentials)
 
-    const token = result.data.access_token
+    // request() 已统一解包后端 { data }，同时兼容未解包的历史响应。
+    const payload = result?.data ?? result
+    const token = payload?.access_token
 
     if (!token) {
       throw new Error('登录成功，但后端没有返回 Token')
@@ -83,8 +85,9 @@ export function AuthProvider({ children }) {
 
     try {
       const userResult = await authApi.me()
-      setUser(userResult.data)
-      return userResult.data
+      const user = userResult?.data ?? userResult
+      setUser(user)
+      return user
     } catch (error) {
       // 身份验证失败时不能保留无效 Token
       clearAccessToken()

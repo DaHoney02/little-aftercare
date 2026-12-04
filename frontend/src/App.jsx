@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState,useRef} from 'react'
-import { aftercareApi,taskNotificationApi } from './api.js'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { aftercareApi, taskNotificationApi } from './api.js'
 import { useAuth } from './pages/AuthContext.jsx'
 import AuthPage from './pages/AuthPage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx'
@@ -7,6 +7,7 @@ import ProductsPage from './pages/ProductsPage.jsx'
 import ProductCredPage from './pages/ProductCredPage.jsx'
 import TaskCenter from './pages/TaskCenter.jsx'
 import AssistantDrawer from './components/assistant/AssistantDrawer.jsx'
+import CarePlanWorkspace from './pages/CarePlanWorkspace.jsx'
 
 const PAGE_SIZE_OPTIONS = [5, 10, 20, 50]
 
@@ -85,7 +86,7 @@ function AppIcon({ name, size = 18, className = '' }) {
 
 
 function App() {
-  const { user, authLoading, logout,updateUser } = useAuth()
+  const { user, authLoading, logout, updateUser } = useAuth()
 
   // ---------- 页面数据 ----------
   const [records, setRecords] = useState([])
@@ -114,7 +115,7 @@ function App() {
   const [aiText, setAiText] = useState('')
   const [candidate, setCandidate] = useState(null)
   const [activePage, setActivePage] = useState('overview')
-  const [assistantOpen,setAssistantOpen] = useState(false)
+  const [assistantOpen, setAssistantOpen] = useState(false)
   // 工作台内部视图：总览与全部任务，共用一个导航入口。
   const [workspaceView, setWorkspaceView] = useState('overview')
   // 保存从售后期限提醒进入任务中心时，需要定位的系统任务标识
@@ -156,29 +157,30 @@ function App() {
         overdue: Array.isArray(deadlineData?.overdue) ? deadlineData.overdue : [],
       })
 
-    // 1. 合并售后通知和任务通知
-    const mergedNotifications = [
-      ...(Array.isArray(notificationData) ? notificationData : []).map((item) => ({
-        ...item,
-        notification_type: 'aftercare',
-      })),
+      // 1. 合并售后通知和任务通知
+      const mergedNotifications = [
+        ...(Array.isArray(notificationData) ? notificationData : []).map((item) => ({
+          ...item,
+          notification_type: 'aftercare',
+        })),
 
-      ...(Array.isArray(taskNotificationData) ? taskNotificationData : []).map((item) => ({
-        ...item,
-        notification_type: 'task',
-      })),
-    ]
+        ...(Array.isArray(taskNotificationData) ? taskNotificationData : []).map((item) => ({
+          ...item,
+          notification_type: 'task',
+        })),
+      ]
 
-    // 2. 按创建时间倒序排列，最新通知显示在最前面
-    // 3. 更新通知状态
-    setNotifications(sortNotifications(mergedNotifications))
+      // 2. 按创建时间倒序排列，最新通知显示在最前面
+      // 3. 更新通知状态
+      setNotifications(sortNotifications(mergedNotifications))
     } catch (err) {
       setError(getErrorMessage(err, '暂时无法连接服务，请确认后端已启动。'))
     } finally {
       setLoading(false)
     }
   }, [])
-// 登录状态加载
+
+  // 登录状态加载
   useEffect(() => {
     if (!authLoading && user) {
       loadData(true)
@@ -188,6 +190,7 @@ function App() {
   }, [authLoading, user, loadData])
 
   const loadNotifications = useCallback(async () => {
+    try {
       const [aftercareData, taskData] = await Promise.all([
         aftercareApi.notifications(),
         taskNotificationApi.list(),
@@ -210,17 +213,20 @@ function App() {
       ]
 
       setNotifications(sortNotifications(merged))
+    } catch {
+      // 轮询失败时静默处理，避免每 60 秒打断用户操作。
+    }
   }, [])
 
-    // 用户保持登录时，每 60 秒刷新一次通知和工作台数据
-   useEffect(() => {
-      if (authLoading || !user) return
+  // 用户保持登录时，每 60 秒刷新一次通知和工作台数据
+  useEffect(() => {
+    if (authLoading || !user) return
 
-      const timer = window.setInterval(() => {
-        loadNotifications()
-      }, 60 * 1000)
-      return () => window.clearInterval(timer)
-   }, [authLoading, user, loadNotifications])
+    const timer = window.setInterval(() => {
+      loadNotifications()
+    }, 60 * 1000)
+    return () => window.clearInterval(timer)
+  }, [authLoading, user, loadNotifications])
 
   // 输入停止 300ms 后再更新关键词，避免每次按键都触发列表计算。
   useEffect(() => {
@@ -304,7 +310,7 @@ function App() {
   const unreadCount = notifications.filter((item) => item.status === 'unread').length
 
   // 工作台图表使用已加载的真实记录计算，不额外请求后端。
-   const dashboardStats = useMemo(() => {
+  const dashboardStats = useMemo(() => {
     const total = records.length
     const completed = records.filter((item) => item.status === 'completed').length
     const processing = records.filter((item) => item.status === 'processing').length
@@ -321,14 +327,14 @@ function App() {
   }, [records])
 
   const pageTitle = ({
-      overview: '工作台',
-      chat:'AI助手',
-      records: '我的记录',
-      products:'商品档案',
-      credentials:'购物凭证',
-      profile: '个人中心',
-      settings: '偏好设置' ,
-
+    overview: '工作台',
+    chat: 'AI助手',
+    records: '我的记录',
+    products: '商品档案',
+    credentials: '购物凭证',
+    'care-plan': '售后计划工作室',
+    profile: '个人中心',
+    settings: '偏好设置',
   })[activePage] || '工作台'
 
   // 手动刷新同时重置所有列表查询条件。
@@ -351,68 +357,63 @@ function App() {
   }
 
   // ---------- 通知 ----------
+  const markingRef = useRef(new Set()) // 在组件顶层，防并发重复请求
 
-    // created_at 只解析一次，避免 sort 比较函数里反复 new Date()
-    const toTime = (value) => (value ? Date.parse(value) : 0)
+  const markNotificationRead = useCallback(
+    async (notification) => {
+      if (!notification?.id) return
 
-    const markingRef = useRef(new Set()) // 在组件顶层，防并发重复请求
+      const key = `${notification.notification_type}:${notification.id}`
+      if (markingRef.current.has(key)) return // 同一通知正在处理中，直接丢弃
 
-    const markNotificationRead = useCallback(
-      async (notification) => {
-        if (!notification?.id) return
+      setError('')
+      markingRef.current.add(key)
 
-        const key = `${notification.notification_type}:${notification.id}`
-        if (markingRef.current.has(key)) return // 同一通知正在处理中，直接丢弃
+      try {
+        const updated =
+          notification.notification_type === 'task'
+            ? await taskNotificationApi.markRead(notification.id)
+            : await aftercareApi.markNotificationRead(notification.id)
 
-        setError('')
-        markingRef.current.add(key)
-
-        try {
-          const updated =
-            notification.notification_type === 'task'
-              ? await taskNotificationApi.markRead(notification.id)
-              : await aftercareApi.markNotificationRead(notification.id)
-
-          setNotifications((current) => {
-            let hit = false
-            const next = current.map((item) => {
-              if (
-                item.id === notification.id &&
-                item.notification_type === notification.notification_type
-              ) {
-                hit = true
-                return { ...item, ...updated }
-              }
-              return item
-            })
-            // 没命中就返回原引用，React 会跳过这次 re-render
-            return hit ? sortNotifications(next) : current
+        setNotifications((current) => {
+          let hit = false
+          const next = current.map((item) => {
+            if (
+              item.id === notification.id &&
+              item.notification_type === notification.notification_type
+            ) {
+              hit = true
+              return { ...item, ...updated }
+            }
+            return item
           })
-        } catch (err) {
-          setError(getErrorMessage(err, '暂时无法更新提醒状态。'))
-        } finally {
-          markingRef.current.delete(key)
-        }
-      },
-      []
-    )
-
-// 区分notification_type
-  const openNotification = (item) => {
-      if (item.status === 'unread') markNotificationRead(item)
-      setNotificationsOpen(false)
-
-      if (item.notification_type === 'task') {
-        setDeadlineTaskSourceKey(null)
-        setTargetTaskId(item.task_id)
-        setWorkspaceView('tasks')
-        setActivePage('overview')
-        return
+          // 没命中就返回原引用，React 会跳过这次 re-render
+          return hit ? sortNotifications(next) : current
+        })
+      } catch (err) {
+        setError(getErrorMessage(err, '暂时无法更新提醒状态。'))
+      } finally {
+        markingRef.current.delete(key)
       }
+    },
+    []
+  )
 
-      openRecordById(item.record_id)
+  // 区分 notification_type
+  const openNotification = (item) => {
+    if (item.status === 'unread') markNotificationRead(item)
+    setNotificationsOpen(false)
+
+    if (item.notification_type === 'task') {
+      setDeadlineTaskSourceKey(null)
+      setTargetTaskId(item.task_id)
+      setWorkspaceView('tasks')
+      setActivePage('overview')
+      return
+    }
+
+    openRecordById(item.record_id)
   }
-
 
   const openRecordById = (recordId) => {
     // 先关闭提醒层，再打开详情层，避免提醒弹窗遮挡详情弹窗。
@@ -422,24 +423,26 @@ function App() {
     else setError('暂时找不到对应记录，请刷新列表后重试。')
   }
 
-      // 点击售后期限提醒，定位对应的系统任务
+  // 点击售后期限提醒，定位对应的系统任务
   const openDeadlineTask = (item) => {
-      const deadlineSuffix = {
-        return: 'return_deadline',
-        warranty: 'warranty_deadline',
-      }[item.deadline_type]
+    const deadlineSuffix = {
+      return: 'return_deadline',
+      warranty: 'warranty_deadline',
+    }[item.deadline_type]
 
-      if (!deadlineSuffix || !item.record_id) {
-        setError('无法识别这条提醒对应的售后期限。')
-        return
-      }
-
-      // 与后端自动任务使用相同的 source_key 规则
-      const sourceKey = `aftercare:${item.record_id}:${deadlineSuffix}`
-
-      setDeadlineTaskSourceKey(sourceKey)
-      setWorkspaceView('tasks')
+    if (!deadlineSuffix || !item.record_id) {
+      setError('无法识别这条提醒对应的售后期限。')
+      return
     }
+
+    // 与后端自动任务使用相同的 source_key 规则
+    const sourceKey = `aftercare:${item.record_id}:${deadlineSuffix}`
+
+    setTargetTaskId(null)
+    setDeadlineTaskSourceKey(sourceKey)
+    setWorkspaceView('tasks')
+    setActivePage('overview')
+  }
 
   // ---------- 售后记录表单 ----------
   const openCreate = () => {
@@ -493,8 +496,6 @@ function App() {
 
     try {
       if (modal?.mode === 'edit') {
-        const patch = { ...payload }
-        delete patch.session_id
         await aftercareApi.update(modal.record.id, null, payload)
         setNotice('记录已更新。')
       } else {
@@ -841,6 +842,13 @@ function App() {
               <TaskCenter targetSourceKey={deadlineTaskSourceKey} targetTaskId={targetTaskId}/></div>}
         </section>}
 
+        {/* AI 售后计划工作室 */}
+        {activePage === 'care-plan' && (
+          <CarePlanWorkspace
+            onBack={() => setActivePage('overview')}
+          />
+        )}
+
         {/* 商品档案页面 */}
         {activePage === 'products' && (
           <ProductsPage />
@@ -1018,8 +1026,12 @@ function App() {
 
       {/* 全局 AI 助手抽屉。放在 App 根级，保证切换业务页面时不会卸载。 */}
       <AssistantDrawer
-        open={assistantOpen}
-        onClose={() => setAssistantOpen(false)}
+          open={assistantOpen}
+          onClose={() => setAssistantOpen(false)}
+          onOpenCarePlan={() => {
+            setAssistantOpen(false)
+            setActivePage('care-plan')
+          }}
       />
     </div>
   )
@@ -1067,41 +1079,46 @@ function RecordCard({ record, onEdit, onDelete, onDetails }) {
 function NotificationModal({ notifications, onClose, onMarkRead, onOpenNotification }) {
   const unreadCount = notifications.filter((item) => item.status === 'unread').length
 
-  return <div className="modal-backdrop notification-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-    <section className="notification-modal" role="dialog" aria-modal="true" aria-labelledby="notification-title">
-      <div className="modal-heading">
-        <div><div className="eyebrow">INBOX</div><h2 id="notification-title">提醒 <span className="modal-unread-count">{unreadCount} 条未读</span></h2></div>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="关闭提醒">×</button>
-      </div>
-      {notifications.length === 0 ? (
-        <div className="notification-empty">暂无提醒。到期扫描任务生成提醒后会显示在这里。</div>
-      ) : (
-        <div className="notification-list notification-modal-list">
-          {notifications.map((item) => (
-            <article className={`notification-card ${item.status}`} key={`${item.notification_type}-${item.id}`}>
-              <div className="notification-mark">{item.deadline_type === 'return' ? '退' : '保'}</div>
-              <button type="button" className="notification-content notification-record-link" onClick={() => onOpenNotification(item)}>
-                <strong>{item.notification_type === 'task' ? '任务提醒' : item.deadline_type==='return' ? '退货期限提醒' :'保修期限提醒'}</strong>
-                {item.notification_type==='task' ? (
-                    <>
-                        <p>{item.task_title || `任务 #${item.task_id}`}</p>
-                        <small>提醒时间{dateTimeText(item.reminder_at)}</small>
-                    </>
-                ):(
-                    <><p>记录 #{item.record_id} · 截止日期{dateText(item.deadline)}</p>
-                      <small>提醒时间{dateText(item.remind_on)}</small>
-                    </>
-                )}
-              </button>
-              {item.status === 'unread'
-                ? <button type="button" className="secondary-button" onClick={() => onMarkRead(item)}>标记已读</button>
-                : <span className="read-label">已读</span>}
-            </article>
-          ))}
+  return (
+    <div className="modal-backdrop notification-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+      <section className="notification-modal" role="dialog" aria-modal="true" aria-labelledby="notification-title">
+        <div className="modal-heading">
+          <div><div className="eyebrow">INBOX</div><h2 id="notification-title">提醒 <span className="modal-unread-count">{unreadCount} 条未读</span></h2></div>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="关闭提醒">×</button>
         </div>
-      )}
-    </section>
-  </div>
+        {notifications.length === 0 ? (
+          <div className="notification-empty">暂无提醒。到期扫描任务生成提醒后会显示在这里。</div>
+        ) : (
+          <div className="notification-list notification-modal-list">
+            {notifications.map((item) => (
+              <article className={`notification-card ${item.status}`} key={`${item.notification_type}-${item.id}`}>
+                <div className={`notification-mark ${item.notification_type === 'task' ? 'is-task' : ''}`}>
+                  {item.notification_type === 'task' ? '任' : item.deadline_type === 'return' ? '退' : '保'}
+                </div>
+                <button type="button" className="notification-content notification-record-link" onClick={() => onOpenNotification(item)}>
+                  <strong>{item.notification_type === 'task' ? '任务提醒' : item.deadline_type === 'return' ? '退货期限提醒' : '保修期限提醒'}</strong>
+                  {item.notification_type === 'task' ? (
+                    <>
+                      <p>{item.task_title || `任务 #${item.task_id}`}</p>
+                      <small>提醒时间 {dateTimeText(item.reminder_at)}</small>
+                    </>
+                  ) : (
+                    <>
+                      <p>记录 #{item.record_id} · 截止日期 {dateText(item.deadline)}</p>
+                      <small>提醒时间 {dateText(item.remind_on)}</small>
+                    </>
+                  )}
+                </button>
+                {item.status === 'unread'
+                  ? <button type="button" className="secondary-button" onClick={() => onMarkRead(item)}>标记已读</button>
+                  : <span className="read-label">已读</span>}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  )
 }
 
 function RecordDetailModal({ record, onClose, onEdit }) {

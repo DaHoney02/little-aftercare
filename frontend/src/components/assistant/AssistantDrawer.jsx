@@ -9,7 +9,7 @@ const QUICK_PROMPTS = [
   '帮我查询某个商品的售后进度。',
 ]
 
-function AssistantDrawer({ open, onClose }) {
+function AssistantDrawer({ open, onClose,onOpenCarePlan}) {
   const [input, setInput] = useState('')
 
   const {
@@ -80,6 +80,15 @@ function AssistantDrawer({ open, onClose }) {
             </span>
           </div>
         </div>
+
+        <button
+          type="button"
+          className="assistant-workspace-link"
+          onClick={onOpenCarePlan}
+        >
+          售后计划工作室
+          <span>↗</span>
+        </button>
 
         <div className="assistant-header-actions">
           <button

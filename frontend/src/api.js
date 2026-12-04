@@ -128,7 +128,8 @@ export async function request(path, options = {}) {
   if (responseType==='blob'){
      return response.blob()
   }
-  return response.json()
+    const body = await response.json()
+    return body?.data ?? body
 }
 
 /**
@@ -315,4 +316,17 @@ export const chatApi = {
       messages,
       session_id: sessionId,
     }),
+}
+
+// 售后计划 Agent：生成、保存修改并确认创建任务。
+export const carePlanApi = {
+  generate: (productId, message) =>
+    sendJson('/agent/care-plans/generate', 'POST', {
+      product_id: Number(productId),
+      message,
+    }),
+  update: (planId, items) =>
+    sendJson(`/agent/care-plans/${planId}`, 'PATCH', { items }),
+  confirm: (planId, items) =>
+    sendJson(`/agent/care-plans/${planId}/confirm`, 'POST', { items }),
 }

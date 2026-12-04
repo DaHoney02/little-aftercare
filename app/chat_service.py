@@ -31,7 +31,7 @@ from app.schemas.schemas import Message
 from app.seession_store import session_store
 from app.services.after_update_extractor import AftercareUpdateExtractor
 from app.services.aftercare_extractor import AftercareExtractor
-from app.services.aftercare_plan_service import AftercarePlanService
+from app.services.aftercare_plan_service import CarePlanService
 from app.services.intent_classifier import IntentClassifier
 
 logger=logging.getLogger(__name__)
@@ -543,7 +543,7 @@ class ChatService:
             )
 
         if intent == "plan_aftercare":
-            plan = AftercarePlanService(self.db).generate(
+            plan = CarePlanService(self.db).generate(
                 user_id=user_id,
                 user_text=user_text,
             )
