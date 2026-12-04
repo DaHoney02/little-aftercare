@@ -23,7 +23,8 @@ class IntentResult(BaseModel):
         "query_aftercare",
         "update_aftercare",
         "delete_aftercare",
-        "query_business"
+        "query_business",
+        "plan_aftercare"
     ]=Field(description="用户当前消息对应的业务意图")
 
     reason:str=Field(
