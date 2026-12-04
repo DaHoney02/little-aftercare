@@ -103,4 +103,38 @@ class LocalFileStorage:
 
         path.unlink(missing_ok=True)
 
+    def stage_delete(self, storage_path: str) -> Path | None:
+        """Atomically move a file aside until its database deletion commits."""
+        path = Path(storage_path).resolve()
+        if path.parent != self.base_dir:
+            raise FileStorageError("非法文件路径")
+        if not path.exists():
+            return None
+        staged = path.with_name(f".{path.name}.{uuid.uuid4().hex}.deleting")
+        try:
+            path.replace(staged)
+        except OSError as exc:
+            raise FileStorageError("无法暂存凭证文件") from exc
+        return staged
+
+    def restore_staged(self, staged_path: Path, storage_path: str) -> None:
+        target = Path(storage_path).resolve()
+        staged = staged_path.resolve()
+        if target.parent != self.base_dir or staged.parent != self.base_dir:
+            raise FileStorageError("非法文件路径")
+        try:
+            if staged.exists():
+                staged.replace(target)
+        except OSError as exc:
+            raise FileStorageError("无法恢复凭证文件") from exc
+
+    def finalize_staged_delete(self, staged_path: Path) -> None:
+        staged = staged_path.resolve()
+        if staged.parent != self.base_dir:
+            raise FileStorageError("非法文件路径")
+        try:
+            staged.unlink(missing_ok=True)
+        except OSError as exc:
+            raise FileStorageError("无法清理暂存凭证文件") from exc
+
 file_storage = LocalFileStorage()

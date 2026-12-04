@@ -6,7 +6,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """应用配置:统一读取.env和系统环境变量"""
     # 应用配置
-    DEBUG:bool=True
+    DEBUG: bool = False
+    # Override with a JSON array of exact production frontend origins.
+    CORS_ALLOWED_ORIGINS: list[str] = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+    ]
 
     # 大模型配置
     DASHSCOPE_API_KEY:str

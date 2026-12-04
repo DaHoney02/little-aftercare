@@ -130,7 +130,7 @@ class TaskNotificationRepository:
 
         return list(self.db.scalars(statement).all())
 
-    def dismiss_unread_by_task(self, task_id: int) -> int:
+    def dismiss_unread_by_task(self, task_id: int, user_id: int) -> int:
         """
         将指定任务的所有未读通知标记为失效。
 
@@ -143,6 +143,7 @@ class TaskNotificationRepository:
             update(TaskNotificationRecord)  #批量更新
             .where(
                 TaskNotificationRecord.task_id == task_id,
+                TaskNotificationRecord.user_id == user_id,
                 TaskNotificationRecord.status == "unread",
             )
             .values(status="dismissed")

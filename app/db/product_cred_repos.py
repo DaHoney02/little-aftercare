@@ -90,12 +90,8 @@ class ProductCredRepository:
             db:Session,
             credential:ProductCred
     )->None:
-        try:
-            db.delete(credential)
-            db.commit()
-        except Exception:
-            db.rollback()
-            raise
+        db.delete(credential)
+        db.flush()
 
     @staticmethod
     def owned_product_exists(

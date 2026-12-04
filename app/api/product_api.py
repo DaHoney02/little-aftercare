@@ -329,13 +329,14 @@ def delete_product_api(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> None:
-    if not delete_product(
-            db=db,
-            product_id=product_id,
-            user_id=current_user.id
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="商品不存在"
-        )
-    db.commit()
+    """Delete product only; retain aftercare, credentials and tasks as detached history."""
+    try:
+        if not delete_product(db=db, product_id=product_id, user_id=current_user.id):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="商品不存在",
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise

@@ -1,4 +1,6 @@
 
+import logging
+
 from fastapi import APIRouter, status, UploadFile, File, Form, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -16,6 +18,7 @@ router=APIRouter(
     prefix="/product-cred",
     tags=["商品凭证"]
 )
+logger = logging.getLogger(__name__)
 
 class ProductCredLinkRequest(BaseModel):
     """修改购物凭证关联商品的请求。"""
@@ -180,17 +183,26 @@ def delete_product_cred(
 
     storage_path=credential.storage_path
 
-    #先提交数据库删除，再删除物理文件
-    #避免文件先删除、数据库提交失败时留下无文件的记录
-    ProductCredRepository.delete(db,credential)
-
+    staged_path = None
     try:
-        file_storage.delete(storage_path)
-    except FileStorageError:
-        raise  HTTPException(
-            status_code=500,
-            detail="凭证记录已删除，但文件清理失败，请联系管理员"
-        )
+        staged_path = file_storage.stage_delete(storage_path)
+        ProductCredRepository.delete(db, credential)
+        db.commit()
+    except Exception:
+        db.rollback()
+        if staged_path:
+            try:
+                file_storage.restore_staged(staged_path, storage_path)
+            except FileStorageError:
+                logger.exception("凭证删除失败后文件恢复失败 credential_id=%s", credential_id)
+        raise
+
+    if staged_path:
+        try:
+            file_storage.finalize_staged_delete(staged_path)
+        except FileStorageError:
+            # DB record is already gone; retain the hidden staged file for later cleanup.
+            logger.exception("凭证记录已删除但暂存文件清理失败 credential_id=%s", credential_id)
 
 @router.get("/{credential_id}/file")
 def get_product_cred_file(

@@ -238,13 +238,24 @@ def delete_product(
     product_id: int,
     user_id: int
 ) -> bool:
-    """删除当前用户自己的商品。"""
+    """Delete a product while retaining related history and detaching its links.
+
+    Aftercare records, credential metadata/files, and tasks are retained. Product
+    references are set to NULL; tasks may remain linked to their aftercare record.
+    """
 
     product = _get_owned(db, product_id, user_id)
 
     if product is None:
         return False
 
+    # Preserve related records/files/tasks as user history; detach only the product link.
+    for model in (AftercareRecord, ProductCred, Task):
+        db.execute(
+            model.__table__.update()
+            .where(model.product_id == product_id, model.user_id == user_id)
+            .values(product_id=None)
+        )
     db.delete(product)
     db.flush()
 

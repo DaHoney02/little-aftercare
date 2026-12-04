@@ -7,6 +7,7 @@ from starlette.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.lifespan import lifespan
+from app.core.config import settings
 from app.api.api import router as chat_router
 from app.core.logger import setup_logger
 from app.api.message_api import message_router
@@ -27,6 +28,7 @@ app=FastAPI(
     title="AI assistant API",
     description="基于通义千问的ai后端接口",
     version="0.1.0",
+    debug=settings.DEBUG,
     lifespan=lifespan  #生命周期
 )
 
@@ -34,15 +36,11 @@ app=FastAPI(
 app.add_middleware(
     CORSMiddleware,
     # Vite 若默认端口被占用会自动改用 5174 等端口；开发环境允许本机端口。
-    allow_origins=[
-        "http://127.0.0.1:5174",
-        "http://localhost:5174",
-        "http://127.0.0.1:5173",
-        "http://localhost:5173",
-    ],
-    allow_credentials=True,  #允许浏览器在跨域请求中携带凭证
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.CORS_ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Trace-ID", "X-Request-ID"],
+    expose_headers=["X-Trace-ID", "X-Request-ID"],
 )
 # 项目根目录下的静态资源目录
 BASE_DIR = Path(__file__).resolve().parent

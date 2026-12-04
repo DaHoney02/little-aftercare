@@ -2,6 +2,8 @@
 """认证API路由"""
 import uuid
 import logging
+import warnings
+from io import BytesIO
 from pathlib import Path
 
 from fastapi import APIRouter, status, Request, Depends, HTTPException, UploadFile, File
@@ -231,6 +233,7 @@ async def upload_avatar(
     extension = ALLOWED_IMAGE_TYPES.get(file.content_type)
 
     if not extension:
+        await file.close()
         raise HTTPException(
             status_code=400,
             detail="仅支持 JPG、PNG、WEBP 图片",
@@ -238,6 +241,7 @@ async def upload_avatar(
 
     # 2. 读取文件并检查实际大小
     content = await file.read(MAX_AVATAR_SIZE + 1)
+    await file.close()
 
     if len(content) > MAX_AVATAR_SIZE:
         raise HTTPException(
@@ -250,6 +254,33 @@ async def upload_avatar(
             status_code=400,
             detail="上传文件不能为空",
         )
+
+    expected_format = {
+        "image/jpeg": "JPEG",
+        "image/png": "PNG",
+        "image/webp": "WEBP",
+    }[file.content_type]
+    try:
+        from PIL import Image, UnidentifiedImageError
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="头像校验组件未安装，请先安装项目依赖。",
+        ) from exc
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(content)) as image:
+                if image.format != expected_format or image.width * image.height > 20_000_000:
+                    raise ValueError("图片格式不符或分辨率过大")
+                image.verify()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError,
+            Image.DecompressionBombWarning, ValueError) as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="头像文件不是有效图片或图片分辨率过大",
+        ) from exc
 
     # 3. 使用随机文件名，避免文件覆盖和名称冲突
     filename = f"{uuid.uuid4().hex}{extension}"

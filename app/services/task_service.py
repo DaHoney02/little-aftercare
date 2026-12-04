@@ -247,7 +247,8 @@ class TaskService:
 
         if reminder_changed or task_no_longer_active:
             self.notification_repository.dismiss_unread_by_task(
-                task_id=updated_task.id
+                task_id=updated_task.id,
+                user_id=user_id,
             )
 
         return updated_task
@@ -256,6 +257,20 @@ class TaskService:
         """删除当前用户的任务。"""
         task = self.get_task(task_id, user_id)
         self.repository.delete(task)
+
+    def cancel_system_tasks_for_aftercare(self, aftercare_id: int, user_id: int) -> int:
+        """Cancel active system tasks and dismiss their unread notices before record deletion."""
+        tasks = self.repository.list_system_tasks_by_aftercare(aftercare_id, user_id)
+        cancelled = 0
+        for task in tasks:
+            if task.status not in {"pending", "in_progress"}:
+                continue
+            task.status = "cancelled"
+            task.reminder_at = None
+            self.notification_repository.dismiss_unread_by_task(task.id, user_id)
+            cancelled += 1
+        self.db.flush()
+        return cancelled
 
     def get_task_stats(self,user_id:int)->dict:
         """获取当前用户的全量任务统计"""

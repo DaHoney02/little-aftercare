@@ -2,6 +2,7 @@ from typing import Literal
 from fastapi import APIRouter,status,HTTPException
 from fastapi.params import Depends, Query
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from app.core.dependencies import get_current_user
 from app.db.aftercare.aftercare_respository import (
@@ -13,7 +14,7 @@ from app.db.aftercare.aftercare_respository import (
 )
 
 from app.db.database import get_db
-from app.db.models import User
+from app.db.models import Product, User
 from app.schemas.aftercare import AftercareResponse, AftercareCreate, AftercareUpdate, DeadlineItem, \
     OverdueDeadlineItem, DeadlineOverviewResponse, NotificationResponse, AftercarePageResponse
 from app.schemas.aftercare_extract import AftercareExtractResult, AftercareExtractRequest
@@ -24,6 +25,13 @@ from app.services.task_service import TaskService
 from app.utils.pagination import calculate_total_pages, calculate_offset
 
 router=APIRouter(prefix="/aftercare",tags=["后援记录"])
+
+
+def _ensure_owned_product(db: Session, product_id: int | None, user_id: int) -> None:
+    if product_id is not None and db.scalar(
+        select(Product.id).where(Product.id == product_id, Product.user_id == user_id)
+    ) is None:
+        raise HTTPException(status_code=404, detail="关联商品不存在")
 
 # 创建记录
 @router.post(
@@ -37,6 +45,7 @@ def create_aftercare(
         current_user:User=Depends(get_current_user)
 ):
     try:
+        _ensure_owned_product(db, data.product_id, current_user.id)
         # 调用repository创建数据库对象  ;
         session_id=data.session_id or "default"
 
@@ -241,6 +250,9 @@ def update_aftercare(
 
 ):
     try:
+        update_fields = data.model_dump(exclude_unset=True)
+        if "product_id" in update_fields:
+            _ensure_owned_product(db, update_fields["product_id"], current_user.id)
         updated=update_record(
             db=db,
             record_id=record_id,
@@ -272,6 +284,10 @@ def delete_aftercare(
         db:Session=Depends(get_db)
 ):
     try:
+        record = get_record(db=db, record_id=record_id, user_id=current_user.id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="后援记录不存在")
+        TaskService(db).cancel_system_tasks_for_aftercare(record_id, current_user.id)
         deleted=delete_record(
             db=db,record_id=record_id,user_id=current_user.id)
         if not deleted:
