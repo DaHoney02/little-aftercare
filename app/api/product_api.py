@@ -1,6 +1,8 @@
 from typing import Literal
+from uuid import uuid4
 
 from fastapi import APIRouter,status,HTTPException,UploadFile, File
+from pydantic import BaseModel, Field
 
 from fastapi.params import Depends, Query
 from sqlalchemy.orm import Session
@@ -9,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.dependencies import get_current_user
 from app.db.database import get_db
 from app.db.models import Product, User
+from app.db.aftercare.pending_aftercare_repository import get_pending, save_pending
 from app.db.products.product_repository import (
     create_product,
     list_products,
@@ -28,12 +31,69 @@ from app.schemas.product import (
 )
 from app.services.file_storage import FileStorageError, MAX_FILE_SIZE,file_storage
 from app.services.product_image_extractor import ProductImageExtractionError, ProductImageExtractor
+from app.services.aftercare_plan_service import CarePlanService
 from app.utils.pagination import calculate_total_pages
 
 router=APIRouter(
     prefix="/products",
     tags=["商品档案"]
 )
+
+
+class ProductAftercareAdviceRequest(BaseModel):
+    session_id: str = Field(min_length=1, max_length=100)
+    message: str = Field(default="请分析这件商品的售后风险并给出下一步建议", max_length=1000)
+
+
+@router.post("/{product_id}/aftercare-advice", summary="生成商品售后建议")
+def generate_product_aftercare_advice(
+    product_id: int,
+    data: ProductAftercareAdviceRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """在商品详情上下文生成建议；确认任务沿用聊天待确认流程。"""
+    pending = get_pending(db, current_user.id, data.session_id)
+    if pending:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="该会话已有待确认操作，请先在 AI 助手中确认或取消。",
+        )
+    try:
+        plan = CarePlanService(db).generate(
+            user_id=current_user.id,
+            product_id=product_id,
+            user_text=data.message,
+        )
+        if plan.steps:
+            save_pending(
+                db=db,
+                user_id=current_user.id,
+                session_id=data.session_id,
+                candidate={
+                    "action": "create_plan_tasks",
+                    "data": {
+                        "product_id": plan.product_id,
+                        "aftercare_id": plan.aftercare_id,
+                        "plan_key": uuid4().hex,
+                        "steps": [step.model_dump(mode="json") for step in plan.steps],
+                    },
+                },
+            )
+            db.commit()
+        return plan.model_dump(mode="json")
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="暂时无法生成售后建议，请稍后重试。",
+        ) from exc
+    except Exception:
+        db.rollback()
+        raise
 
 def _or_404(product:Product | None)->Product:
     """商品不存在时，统抛出HTTP 404异常"""

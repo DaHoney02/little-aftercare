@@ -43,6 +43,10 @@ class User(Base):
         default=True,  #由 SQLAlchemy 在插入对象时提供默认值
         server_default="true"  #由 PostgreSQL 在数据库层提供默认值
     )
+    # 增加此值可立即撤销用户所有已签发的 JWT。
+    token_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     # 创建时间
     created_at:Mapped[datetime]=mapped_column(
         DateTime(timezone=True),

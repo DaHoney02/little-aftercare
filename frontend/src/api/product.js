@@ -79,3 +79,10 @@ export function extractProductFromImage(file) {
   })
 }
 
+export function generateProductAftercareAdvice(productId, sessionId, message) {
+  return request(`/products/${productId}/aftercare-advice`, {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId, message }),
+  })
+}
+

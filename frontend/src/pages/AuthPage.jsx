@@ -35,9 +35,17 @@ export default function AuthPage() {
       return
     }
 
-    if (password.length < (isRegister ? 8 : 1)) {
-      setError(isRegister ? '密码至少需要 8 个字符' : '请输入密码')
+    if (password.length < (isRegister ? 12 : 1)) {
+      setError(isRegister ? '密码至少需要 12 个字符' : '请输入密码')
       return
+    }
+    if (isRegister) {
+      const passwordClasses = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/]
+        .filter((pattern) => pattern.test(password)).length
+      if (passwordClasses < 3) {
+        setError('密码需包含大写字母、小写字母、数字、符号中的至少三类')
+        return
+      }
     }
 
     if (isRegister && password !== confirmPassword) {
@@ -164,8 +172,8 @@ export default function AuthPage() {
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder={isRegister ? '至少 8 个字符' : '请输入密码'}
-                minLength={isRegister ? 8 : 1}
+                placeholder={isRegister ? '至少 12 位，且满足字符组合要求' : '请输入密码'}
+                minLength={isRegister ? 12 : 1}
                 maxLength={128}
                 autoComplete={isRegister ? 'new-password' : 'current-password'}
                 required
@@ -180,7 +188,7 @@ export default function AuthPage() {
                   value={confirmPassword}
                   onChange={(event) => setConfirmPassword(event.target.value)}
                   placeholder="请再次输入密码"
-                  minLength={8}
+                  minLength={12}
                   maxLength={128}
                   autoComplete="new-password"
                   required

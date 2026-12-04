@@ -51,7 +51,7 @@ export function AuthProvider({ children }) {
       try {
         // 向后端验证 Token，并获取当前用户信息
         const result = await authApi.me()
-        setUser(result.data)
+        setUser(result?.data ?? result)
       } catch (error) {
         // Token 无效或过期，清除本地凭证
         clearAccessToken()
@@ -109,9 +109,16 @@ export function AuthProvider({ children }) {
   /**
    * 用户退出登录
    */
-  const logout = useCallback(() => {
-    clearAccessToken()
-    setUser(null)
+  const logout = useCallback(async () => {
+    try {
+      if (getAccessToken()) await authApi.logout()
+    } catch (error) {
+      // Always clear this browser session; the API helper logs revocation failures.
+      console.error('[Auth] 服务端撤销会话失败', { message: error?.message })
+    } finally {
+      clearAccessToken()
+      setUser(null)
+    }
   }, [])
 
   /**

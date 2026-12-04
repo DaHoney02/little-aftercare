@@ -1,6 +1,8 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.security import validate_password_policy
 
 
 # user请求与响应类型
@@ -12,10 +14,16 @@ class RegisterRequest(BaseModel):
         description="用户名"
     )
     password:str=Field(
-        min_length=8,
+        min_length=12,
         max_length=128,
-        description="请输入密码，至少8位"
+        description="至少12位，并包含四类字符中的至少三类"
     )
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        validate_password_policy(value)
+        return value
 
 class LoginRequest(BaseModel):
     """用户登录请求"""

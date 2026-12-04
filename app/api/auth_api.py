@@ -1,13 +1,15 @@
 
 """认证API路由"""
 import uuid
+import logging
 from pathlib import Path
 
 from fastapi import APIRouter, status, Request, Depends, HTTPException, UploadFile, File
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.rate_limit import auth_rate_limiter, username_rate_key
 from app.core.dependencies import get_current_user
 from app.db.database import get_db
 from app.db.models import User
@@ -18,6 +20,41 @@ from app.services.auth_service import change_user_password
 from app.services.auth_service import register_user, authenticate_user
 
 router=APIRouter(prefix="/auth",tags=["用户认证"])
+logger = logging.getLogger(__name__)
+
+AUTH_WINDOW_SECONDS = 600
+LOGIN_IP_LIMIT = 30
+LOGIN_ACCOUNT_LIMIT = 10
+REGISTER_IP_LIMIT = 10
+REGISTER_WINDOW_SECONDS = 3600
+
+
+def _enforce_auth_limit(request: Request, *, action: str, username: str | None = None) -> None:
+
+    client_ip = request.client.host if request.client else "unknown"
+    if action == "register":
+        retry_after = auth_rate_limiter.consume(
+            f"auth:register:ip:{client_ip}", REGISTER_IP_LIMIT, REGISTER_WINDOW_SECONDS
+        )
+    else:
+        ip_retry = auth_rate_limiter.consume(
+            f"auth:login:ip:{client_ip}", LOGIN_IP_LIMIT, AUTH_WINDOW_SECONDS
+        )
+        account_retry = auth_rate_limiter.consume(
+            username_rate_key(username or ""), LOGIN_ACCOUNT_LIMIT, AUTH_WINDOW_SECONDS
+        )
+        retry_after = max(ip_retry, account_retry)
+
+    if retry_after:
+        logger.warning(
+            "认证接口触发限流 action=%s client_ip=%s retry_after=%s",
+            action, client_ip, retry_after,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="尝试次数过多，请稍后再试。",
+            headers={"Retry-After": str(retry_after)},
+        )
 
 # 与 main.py 使用同一个项目根目录
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -43,6 +80,7 @@ def register(
         db:Session=Depends(get_db)
 ):
     """用户注册接口"""
+    _enforce_auth_limit(request, action="register")
     try:
         user=register_user(
             db=db,
@@ -68,6 +106,7 @@ def login(
         db:Session=Depends(get_db)
 ):
     """用户登录接口"""
+    _enforce_auth_limit(request, action="login", username=data.username)
     result=authenticate_user(
         db=db,
         username=data.username,
@@ -133,7 +172,26 @@ def update_my_profile(
 
 class ChangePasswordRequest(BaseModel):
     old_password: str
-    new_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        from app.core.security import validate_password_policy
+        validate_password_policy(value)
+        return value
+
+
+@router.post("/logout")
+def logout(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Revoke all access tokens issued to the current account."""
+    current_user.token_version += 1
+    db.add(current_user)
+    db.commit()
+    return {"code": 200, "message": "已退出登录", "data": None}
 
 @router.post("/change-password")
 def change_password(

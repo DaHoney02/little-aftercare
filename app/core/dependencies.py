@@ -3,7 +3,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from app.chat_service import ChatService
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token_claims
 from app.db.database import get_db
 from app.db.models import User
 
@@ -44,7 +44,9 @@ def get_current_user(
     #2.验证JWT并提取用户ID
     try:
         # decode_access_token:字符串格式，需转换int
-        user_id=int(decode_access_token(credentials.credentials))
+        claims = decode_access_token_claims(credentials.credentials)
+        user_id = int(claims["sub"])
+        token_version = claims["ver"]
     except (ValueError,TypeError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -56,7 +58,8 @@ def get_current_user(
     user=db.get(User,user_id)
 
     #4.检查用户是否存在、是否被禁用
-    if user is None or not user.is_active:
+    if (user is None or not user.is_active
+            or user.token_version != token_version):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="用户不存在或已被禁用",

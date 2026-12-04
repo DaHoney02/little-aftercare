@@ -1428,6 +1428,47 @@ body:has(.products-morph-viewport) {
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
+.product-advice-section > p {
+  margin: 8px 0 14px;
+  color: #718076;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.product-advice-result {
+  padding: 14px;
+  border: 1px solid #dfe9df;
+  border-radius: 12px;
+  background: #f7faf6;
+}
+
+.product-advice-result > p,
+.product-advice-result article p {
+  color: #65736a;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.product-advice-result li {
+  margin: 5px 0;
+  color: #65736a;
+  font-size: 12px;
+}
+
+.product-advice-result article {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #e4ece3;
+}
+
+.product-advice-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
 /* ============================================================
    8. 背景滚动锁定 + 无障碍降级
    ============================================================ */

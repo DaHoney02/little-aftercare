@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import (
     hash_password,
-    verify_password, create_access_token
+    verify_password, create_access_token, validate_password_policy
 )
 from app.db.models import User
 
@@ -20,6 +20,7 @@ def register_user(
     调用流程：API->register_user->密码hash->数据库保存
     """
     #1.检查用户名是否存在
+    validate_password_policy(password)
     existing_user=db.scalar(
         select(User).where(User.username==username)
     )
@@ -74,7 +75,8 @@ def authenticate_user(
 
     #4.签发JWT、sub存放用户ID
     access_token=create_access_token(
-        subject=str(user.id)
+        subject=str(user.id),
+        token_version=user.token_version,
     )
     return user,access_token
 
@@ -93,6 +95,9 @@ def change_user_password(
     if old_password == new_password:
         raise ValueError("新密码不能与当前密码相同")
 
+    validate_password_policy(new_password)
+
     user.password_hash = hash_password(new_password)
+    user.token_version += 1
     db.add(user)
     db.commit()

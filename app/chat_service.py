@@ -27,13 +27,11 @@ from langgraph.errors import GraphRecursionError
 from app.graphs.query_graph import build_query_graph
 from app.llm_client import LLMClient
 from app.schemas.aftercare import AftercareCreate, AftercareUpdate
-from app.schemas.aftercare_plan import AftercarePlan
 from app.schemas.task import TaskCreate
 from app.schemas.schemas import Message
 from app.seession_store import session_store
 from app.services.after_update_extractor import AftercareUpdateExtractor
 from app.services.aftercare_extractor import AftercareExtractor
-from app.services.aftercare_plan_service import CarePlanService
 from app.services.intent_classifier import IntentClassifier
 from app.services.task_service import TaskService
 
@@ -583,34 +581,6 @@ class ChatService:
                 session_id=session_id,
             )
 
-        if intent == "plan_aftercare":
-            plan = CarePlanService(self.db).generate(
-                user_id=user_id,
-                user_text=user_text,
-            )
-            if plan.steps:
-                try:
-                    save_pending(
-                        db=self.db,
-                        user_id=user_id,
-                        session_id=session_id,
-                        candidate={
-                            "action": "create_plan_tasks",
-                            "data": {
-                                "product_id": plan.product_id,
-                                "aftercare_id": plan.aftercare_id,
-                                "plan_key": uuid4().hex,
-                                "steps": [step.model_dump(mode="json") for step in plan.steps],
-                            },
-                        },
-                    )
-                    self.db.commit()
-                except Exception:
-                    self.db.rollback()
-                    logger.exception("保存待确认售后建议失败")
-                    raise
-            return self._format_aftercare_plan(plan)
-
         if intent in { "query_aftercare","query_business"}:
            return self._query_business(
                messages=messages,
@@ -634,34 +604,6 @@ class ChatService:
 
         logger.warning("收到暂不支持的售后意图：%s", intent)
         return "暂时无法处理这个业务请求，请换一种方式描述。"
-
-    @staticmethod
-    def _format_aftercare_plan(plan: AftercarePlan) -> str:
-        """将已校验的计划转成聊天界面可读内容；这里只展示，不创建任务。"""
-        risk_labels = {"low": "低", "medium": "中", "high": "高"}
-        priority_labels = {"low": "低", "medium": "中", "high": "高"}
-        lines = [
-            f"## AI 售后行动计划 · {plan.title}",
-            f"风险等级：{risk_labels[plan.risk_level]}",
-        "状态：待你确认（确认后会创建任务）",
-            "",
-            plan.summary,
-        ]
-        if plan.evidence:
-            lines.extend(["", "**判断依据**"])
-            lines.extend(f"- {item.detail}" for item in plan.evidence)
-        if plan.steps:
-            lines.extend(["", "**建议步骤**"])
-            lines.extend(
-                f"{index}. **{step.title}**（优先级：{priority_labels[step.priority]}）\n   {step.description}"
-                for index, step in enumerate(plan.steps, start=1)
-            )
-        if plan.questions:
-            lines.extend(["", "**需要补充的信息**"])
-            lines.extend(f"- {question}" for question in plan.questions)
-        if plan.steps:
-            lines.extend(["", "回复“确认”创建上述任务，或回复“取消”放弃。"])
-        return "\n".join(lines)
 
     def _create_pending_aftercare(
             self,

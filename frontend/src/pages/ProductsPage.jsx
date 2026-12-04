@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { chatApi } from '../api.js'
 
 import {
   getProductList,
@@ -13,7 +14,8 @@ import {
   getProductDetail,
   updateProduct,
   deleteProduct,
-  extractProductFromImage
+  extractProductFromImage,
+  generateProductAftercareAdvice,
 } from '../api/product.js'
 
 import '../styles/products.css'
@@ -48,6 +50,15 @@ const PAGE_SIZE = 10
 
 // 形变展开时长，需与 products.css 中的 .5s 保持一致
 const MORPH_DURATION = 500
+
+function createChatSessionId() {
+  const key = 'little-aftercare-product-advice-session'
+  const existing = sessionStorage.getItem(key)
+  if (existing) return existing
+  const sessionId = globalThis.crypto?.randomUUID?.() || `product-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  sessionStorage.setItem(key, sessionId)
+  return sessionId
+}
 
 // 将后端返回的日期显示为本地日期。
 function formatDate(value, includeTime = false) {
@@ -256,6 +267,11 @@ export default function ProductsPage() {
   const [form, setForm] = useState(EMPTY_FORM)
   const [editingProductId, setEditingProductId] = useState(null)
   const [detailProduct, setDetailProduct] = useState(null)
+  const [adviceSessionId] = useState(createChatSessionId)
+  const [aftercareAdvice, setAftercareAdvice] = useState(null)
+  const [adviceBusy, setAdviceBusy] = useState(false)
+  const [adviceError, setAdviceError] = useState('')
+  const [adviceResult, setAdviceResult] = useState('')
 
   // 删除
   const [deletingProduct, setDeletingProduct] = useState(null)
@@ -543,10 +559,50 @@ export default function ProductsPage() {
 
     try {
       const product = await getProductDetail(productId)
+      setAftercareAdvice(null)
+      setAdviceError('')
+      setAdviceResult('')
       setDetailProduct(product)
       setDetailExpanded(true)
     } catch (err) {
       setError(err.message || '商品详情获取失败')
+    }
+  }
+
+  async function generateAftercareAdvice() {
+    if (!detailProduct || adviceBusy) return
+    setAdviceBusy(true)
+    setAdviceError('')
+    setAdviceResult('')
+    try {
+      const plan = await generateProductAftercareAdvice(
+        detailProduct.id,
+        adviceSessionId,
+        '请结合商品档案和相关售后记录，分析风险并给出可执行的下一步建议。',
+      )
+      setAftercareAdvice(plan)
+    } catch (error) {
+      setAdviceError(error.message || '暂时无法生成售后建议')
+    } finally {
+      setAdviceBusy(false)
+    }
+  }
+
+  async function confirmAftercareAdvice(confirm) {
+    if (adviceBusy) return
+    setAdviceBusy(true)
+    setAdviceError('')
+    try {
+      const result = await chatApi.send(
+        [{ role: 'user', content: confirm ? '确认' : '取消' }],
+        adviceSessionId,
+      )
+      setAdviceResult(result?.answer || (confirm ? '售后建议已确认。' : '已取消，本次没有创建任务。'))
+      setAftercareAdvice(null)
+    } catch (error) {
+      setAdviceError(error.message || '提交确认失败')
+    } finally {
+      setAdviceBusy(false)
     }
   }
 
@@ -1238,6 +1294,40 @@ export default function ProductsPage() {
                     <strong>{formatDate(detailProduct.updated_at, true)}</strong>
                   </div>
                 </div>
+              </section>
+
+              {/* 商品详情内的 AI 售后建议 */}
+              <section className="products-detail-section product-advice-section">
+                <div className="products-section-heading">
+                  <h4>AI 售后建议</h4>
+                  <span>基于当前商品资料</span>
+                </div>
+                <p>结合已登记的售后记录、期限和任务生成建议，确认后才会创建任务。</p>
+                {!aftercareAdvice && !adviceResult && (
+                  <button type="button" className="primary-button" onClick={generateAftercareAdvice} disabled={adviceBusy}>
+                    {adviceBusy ? '正在分析…' : '分析售后情况'}
+                  </button>
+                )}
+                {aftercareAdvice && (
+                  <div className="product-advice-result">
+                    <strong>{aftercareAdvice.title}</strong>
+                    <p>{aftercareAdvice.summary}</p>
+                    {aftercareAdvice.evidence?.length > 0 && (
+                      <ul>{aftercareAdvice.evidence.map((item, index) => <li key={index}>{item.detail}</li>)}</ul>
+                    )}
+                    {aftercareAdvice.steps?.map((step, index) => (
+                      <article key={index}><strong>{index + 1}. {step.title}</strong><p>{step.description}</p></article>
+                    ))}
+                    {aftercareAdvice.steps?.length > 0 && (
+                      <div className="product-advice-actions">
+                        <button type="button" onClick={() => confirmAftercareAdvice(false)} disabled={adviceBusy}>取消</button>
+                        <button type="button" className="primary-button" onClick={() => confirmAftercareAdvice(true)} disabled={adviceBusy}>确认并创建任务</button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {adviceResult && <p role="status">{adviceResult}</p>}
+                {adviceError && <p className="products-form-error" role="alert">{adviceError}</p>}
               </section>
 
               {/* 售后记录 */}
