@@ -91,10 +91,20 @@ export async function request(path, options = {}) {
     headers.Authorization = `Bearer ${token}`
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...fetchOptions,
-    headers,
-  })
+  let response
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...fetchOptions,
+      headers,
+    })
+  } catch (error) {
+    console.error('[API] 网络请求失败', {
+      method: fetchOptions.method || 'GET',
+      path,
+      message: error?.message,
+    })
+    throw new Error('无法连接服务，请检查后端是否启动及网络配置。')
+  }
 //统一处理错误响应
   if (!response.ok) {
     let message = `请求失败 (${response.status})`
@@ -117,6 +127,13 @@ export async function request(path, options = {}) {
     } catch {
       // 非 JSON 错误响应使用默认提示
     }
+    console.error('[API] 接口返回错误', {
+      method: fetchOptions.method || 'GET',
+      path,
+      status: response.status,
+      traceId: response.headers.get('X-Trace-ID'),
+      message,
+    })
     throw new Error(message)
   }
 
@@ -318,15 +335,3 @@ export const chatApi = {
     }),
 }
 
-// 售后计划 Agent：生成、保存修改并确认创建任务。
-export const carePlanApi = {
-  generate: (productId, message) =>
-    sendJson('/agent/care-plans/generate', 'POST', {
-      product_id: Number(productId),
-      message,
-    }),
-  update: (planId, items) =>
-    sendJson(`/agent/care-plans/${planId}`, 'PATCH', { items }),
-  confirm: (planId, items) =>
-    sendJson(`/agent/care-plans/${planId}/confirm`, 'POST', { items }),
-}

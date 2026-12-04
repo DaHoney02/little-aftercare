@@ -175,7 +175,6 @@ class CarePlanService:
         return risk, evidence
 
     @staticmethod
-    @staticmethod
     def compose_plan(facts: dict, user_text: str, llm=None) -> AftercarePlan:
         records = facts.get("records", [])
         product = facts.get("product")

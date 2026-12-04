@@ -39,9 +39,4 @@ class AftercarePlan(BaseModel):
     questions: list[str]
 
 
-class CarePlanGenerateRequest(BaseModel):
-    """生成售后计划的请求参数。"""
-
-    product_id: int | None = Field(default=None, ge=1)
-    user_text: str = Field(default="", max_length=2000)
 

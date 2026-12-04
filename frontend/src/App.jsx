@@ -7,7 +7,6 @@ import ProductsPage from './pages/ProductsPage.jsx'
 import ProductCredPage from './pages/ProductCredPage.jsx'
 import TaskCenter from './pages/TaskCenter.jsx'
 import AssistantDrawer from './components/assistant/AssistantDrawer.jsx'
-import CarePlanWorkspace from './pages/CarePlanWorkspace.jsx'
 
 const PAGE_SIZE_OPTIONS = [5, 10, 20, 50]
 
@@ -332,7 +331,6 @@ function App() {
     records: '我的记录',
     products: '商品档案',
     credentials: '购物凭证',
-    'care-plan': '售后计划工作室',
     profile: '个人中心',
     settings: '偏好设置',
   })[activePage] || '工作台'
@@ -842,13 +840,6 @@ function App() {
               <TaskCenter targetSourceKey={deadlineTaskSourceKey} targetTaskId={targetTaskId}/></div>}
         </section>}
 
-        {/* AI 售后计划工作室 */}
-        {activePage === 'care-plan' && (
-          <CarePlanWorkspace
-            onBack={() => setActivePage('overview')}
-          />
-        )}
-
         {/* 商品档案页面 */}
         {activePage === 'products' && (
           <ProductsPage />
@@ -970,7 +961,6 @@ function App() {
           <div className="settings-placeholder"><div className="settings-placeholder-icon"><AppIcon name="settings" size={26} /></div><h3>个性化设置即将开放</h3><p>后续可在这里配置提醒偏好、默认排序、页面显示和账户安全选项。</p><span>当前版本：基础展示</span></div>
         </section>}
 
-        <footer className="footer"><span>小事后援 · 让每个售后期限都被妥善记住</span><span>为日常多留一点安心 <b>✳</b></span></footer>
       </main>
 
       {modal && <div className="modal-backdrop record-editor-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null) }}>
@@ -1028,10 +1018,6 @@ function App() {
       <AssistantDrawer
           open={assistantOpen}
           onClose={() => setAssistantOpen(false)}
-          onOpenCarePlan={() => {
-            setAssistantOpen(false)
-            setActivePage('care-plan')
-          }}
       />
     </div>
   )

@@ -102,10 +102,6 @@ export default function AuthPage() {
             <div><span>✓</span> 及时关注重要截止日期</div>
           </div>
         </div>
-
-        <div className="auth-brand-footer">
-          让每一件重要的小事，都有妥善安排。
-        </div>
       </section>
 
       <section className="auth-form-panel">
@@ -209,10 +205,6 @@ export default function AuthPage() {
             </button>
           </p>
 
-          <div className="auth-security">
-            <span>✓</span>
-            你的售后记录仅对当前登录账号开放
-          </div>
         </div>
       </section>
     </main>

@@ -109,6 +109,32 @@ class TaskService:
         })
         return self.repository.create(data)
 
+    def create_ai_task(
+        self,
+        user_id: int,
+        task_data: TaskCreate,
+        source_key: str,
+    ) -> tuple[Task, bool]:
+        """按稳定来源键创建 AI 任务，重复确认时复用已存在任务。"""
+        existing = self.repository.get_by_source_key(source_key, user_id)
+        if existing is not None:
+            return existing, False
+
+        data = task_data.model_dump()
+        self._validate_relations(
+            user_id=user_id,
+            product_id=data.get("product_id"),
+            aftercare_id=data.get("aftercare_id"),
+        )
+        self._validate_time(data.get("scheduled_at"), data.get("reminder_at"))
+        data.update({
+            "user_id": user_id,
+            "source_type": "ai",
+            "source_key": source_key,
+            "status": "pending",
+        })
+        return self.repository.create(data), True
+
     def list_tasks(
             self,
             user_id: int,

@@ -1,5 +1,6 @@
 import logging
 import re
+from datetime import date, datetime, time, timezone
 from typing import Iterator
 from uuid import uuid4
 
@@ -27,12 +28,14 @@ from app.graphs.query_graph import build_query_graph
 from app.llm_client import LLMClient
 from app.schemas.aftercare import AftercareCreate, AftercareUpdate
 from app.schemas.aftercare_plan import AftercarePlan
+from app.schemas.task import TaskCreate
 from app.schemas.schemas import Message
 from app.seession_store import session_store
 from app.services.after_update_extractor import AftercareUpdateExtractor
 from app.services.aftercare_extractor import AftercareExtractor
 from app.services.aftercare_plan_service import CarePlanService
 from app.services.intent_classifier import IntentClassifier
+from app.services.task_service import TaskService
 
 logger=logging.getLogger(__name__)
 
@@ -370,6 +373,8 @@ class ChatService:
                             session_id=session_id)
                         self.db.commit()
 
+                        if action == "create_plan_tasks":
+                            return "已取消售后建议任务，本次没有创建任务。"
                         return "已取消当前待确认操作，正式售后记录未发生变化。"
 
                     except Exception:
@@ -393,8 +398,8 @@ class ChatService:
                 if action == "create":
                     if normalized not in create_confirm_commands:
                         return (
-                            "当前有一条待确认的新增记录。\n"
-                            "请回复“确认保存”或“取消”。"
+                            "当前会话有一条待确认的新增记录。请先回复“确认保存”或“取消”；"
+                            "取消后即可开始其他操作。"
                         )
 
                     try:
@@ -431,8 +436,8 @@ class ChatService:
                 elif action == "delete":
                     if normalized not in delete_confirm_commands:
                         return (
-                            "当前有一条待确认的删除操作。\n"
-                            "请明确回复“确认删除”或“取消”。"
+                            "当前会话有一项待确认的删除操作。请先回复“确认删除”或“取消”；"
+                            "取消后即可开始其他操作。"
                         )
 
                     try:
@@ -483,6 +488,42 @@ class ChatService:
                     except Exception:
                         self.db.rollback()
                         logger.exception("确认删除售后记录失败")
+                        raise
+
+                elif action == "create_plan_tasks":
+                    if normalized not in create_confirm_commands:
+                        return "当前有一份待确认的售后建议。请回复“确认”创建任务，或回复“取消”。"
+                    try:
+                        data = candidate.get("data", {})
+                        task_service = TaskService(self.db)
+                        created_count = 0
+                        for index, step in enumerate(data.get("steps", []), start=1):
+                            due = step.get("suggested_date")
+                            if isinstance(due, str):
+                                due = date.fromisoformat(due)
+                            scheduled_at = (
+                                datetime.combine(due, time.min, tzinfo=timezone.utc)
+                                if due else None
+                            )
+                            _, was_created = task_service.create_ai_task(
+                                user_id=user_id,
+                                task_data=TaskCreate(
+                                    title=step["title"],
+                                    description=step.get("description"),
+                                    product_id=data.get("product_id"),
+                                    aftercare_id=data.get("aftercare_id"),
+                                    priority=step.get("priority", "medium"),
+                                    scheduled_at=scheduled_at,
+                                ),
+                                source_key=f"ai-plan:{data['plan_key']}:{index}",
+                            )
+                            created_count += int(was_created)
+                        delete_pending(db=self.db, user_id=user_id, session_id=session_id)
+                        self.db.commit()
+                        return f"已确认售后建议，新建 {created_count} 项任务；重复确认的任务不会重复创建。"
+                    except Exception:
+                        self.db.rollback()
+                        logger.exception("确认售后建议并创建任务失败")
                         raise
 
                 else:
@@ -547,6 +588,27 @@ class ChatService:
                 user_id=user_id,
                 user_text=user_text,
             )
+            if plan.steps:
+                try:
+                    save_pending(
+                        db=self.db,
+                        user_id=user_id,
+                        session_id=session_id,
+                        candidate={
+                            "action": "create_plan_tasks",
+                            "data": {
+                                "product_id": plan.product_id,
+                                "aftercare_id": plan.aftercare_id,
+                                "plan_key": uuid4().hex,
+                                "steps": [step.model_dump(mode="json") for step in plan.steps],
+                            },
+                        },
+                    )
+                    self.db.commit()
+                except Exception:
+                    self.db.rollback()
+                    logger.exception("保存待确认售后建议失败")
+                    raise
             return self._format_aftercare_plan(plan)
 
         if intent in { "query_aftercare","query_business"}:
@@ -581,7 +643,7 @@ class ChatService:
         lines = [
             f"## AI 售后行动计划 · {plan.title}",
             f"风险等级：{risk_labels[plan.risk_level]}",
-            "状态：待你确认（当前不会创建任务）",
+        "状态：待你确认（确认后会创建任务）",
             "",
             plan.summary,
         ]
@@ -597,6 +659,8 @@ class ChatService:
         if plan.questions:
             lines.extend(["", "**需要补充的信息**"])
             lines.extend(f"- {question}" for question in plan.questions)
+        if plan.steps:
+            lines.extend(["", "回复“确认”创建上述任务，或回复“取消”放弃。"])
         return "\n".join(lines)
 
     def _create_pending_aftercare(
